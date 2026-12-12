@@ -49,3 +49,9 @@
   .juneau-report { grid-template-columns: minmax(0, 1fr); }
   .juneau-citations { max-height: 220px; }
 }
+
+.juneau-cost { background: #edf3ef; border: 1px solid #bdccc4; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.juneau-cost table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.juneau-cost th, .juneau-cost td { border-bottom: 1px solid #d5e1d9; padding: 6px; text-align: left; }
+.juneau-cost thead th:not(:first-child), .juneau-cost td { text-align: right; }
+.juneau-cost p:last-child { margin: 10px 0 0; font-size: .875rem; }

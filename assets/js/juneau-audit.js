@@ -13,6 +13,94 @@
   let selected;
   let importVersion = 0;
 
+  const costPanel = document.getElementById("juneau-cost");
+  const costTotal = document.getElementById("juneau-cost-total");
+  const costRows = document.getElementById("juneau-cost-rows");
+  const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD",
+    minimumFractionDigits: 2, maximumFractionDigits: 6 });
+  const costLabels = {
+    cached_input: "Cached input (reads)",
+    uncached_input: "Uncached input",
+    cache_write_input: "Input cache writes",
+    cached_output: "Cached output",
+    uncached_output: "Uncached output (includes reasoning)",
+  };
+
+  function legacyBreakdown(metrics) {
+    const usage = metrics.usage;
+    if (!usage) return undefined;
+    let tokens, rates, recorded;
+    if (usage.input_tokens_details && metrics.estimated_usd_at_pilot_rates != null) {
+      const input = usage.input_tokens;
+      const cached = usage.input_tokens_details.cached_tokens ?? 0;
+      const writes = usage.input_tokens_details.cache_write_tokens ?? 0;
+      tokens = [cached, input - cached - writes, writes, 0, usage.output_tokens];
+      rates = input > 272000 ? [0.02, 0.20, 0.25, 0, 0.75] : [0.01, 0.10, 0.125, 0, 0.50];
+      recorded = Number(metrics.estimated_usd_at_pilot_rates);
+    } else if (usage.promptTokenCount != null && metrics.estimated_usd_at_standard_rates != null) {
+      const cached = usage.cachedContentTokenCount ?? 0;
+      tokens = [cached, usage.promptTokenCount - cached, 0, 0,
+        (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0)];
+      rates = [0.075, 1.50, 0, 0, 7.50];
+      recorded = Number(metrics.estimated_usd_at_standard_rates);
+    } else {
+      return undefined;
+    }
+    if (tokens.some((value) => !Number.isSafeInteger(value) || value < 0)) return undefined;
+    const costs = tokens.map((value, index) => value * rates[index] / 1e6);
+    if (Math.abs(costs.reduce((sum, cost) => sum + cost, 0) - recorded) > 1e-8) return undefined;
+    return Object.fromEntries(Object.keys(costLabels).map((key, index) => [
+      key, { tokens: tokens[index], estimated_usd: costs[index] },
+    ]));
+  }
+
+  function drawCosts() {
+    if (!costPanel) return;
+    const totals = Object.fromEntries(Object.keys(costLabels).map((key) => [key, { tokens: 0, cost: 0 }]));
+    let priced = 0;
+    let unknown = 0;
+    for (const citation of citations) {
+      for (const turn of citation.conversation) {
+        const metrics = turn?.response?.metrics;
+        if (!metrics) continue;
+        const meter = metrics.cost_breakdown ?? legacyBreakdown(metrics);
+        const known = meter && Object.keys(costLabels).every((key) => {
+          const item = meter[key];
+          return item && Number.isSafeInteger(item.tokens) && item.tokens >= 0 &&
+            item.estimated_usd != null && Number.isFinite(Number(item.estimated_usd)) &&
+            Number(item.estimated_usd) >= 0;
+        });
+        if (!known) {
+          unknown++;
+          continue;
+        }
+        priced++;
+        for (const key of Object.keys(costLabels)) {
+          totals[key].tokens += meter[key].tokens;
+          totals[key].cost += Number(meter[key].estimated_usd);
+        }
+      }
+    }
+    costRows.replaceChildren();
+    costPanel.hidden = false;
+    if (!priced) {
+      costTotal.textContent = "No priced model usage was recorded in this audit.";
+      costRows.parentElement.hidden = true;
+      return;
+    }
+    costRows.parentElement.hidden = false;
+    const total = Object.values(totals).reduce((sum, item) => sum + item.cost, 0);
+    const incomplete = unknown ? ` · ${unknown} additional exchanges lack a cost breakdown` : "";
+    costTotal.textContent = `${currency.format(total)} estimated total · ${priced} metered exchanges${incomplete}`;
+    for (const [key, label] of Object.entries(costLabels)) {
+      const row = add(costRows, "tr", "");
+      add(row, "th", label).scope = "row";
+      add(row, "td", totals[key].tokens.toLocaleString());
+      add(row, "td", currency.format(totals[key].cost));
+    }
+  }
+
+
   function add(parent, tag, text, className) {
     const element = document.createElement(tag);
     element.textContent = text ?? "";
@@ -98,6 +186,11 @@
     list.replaceChildren();
     detail.replaceChildren();
     reportPanel.hidden = true;
+    if (costPanel) {
+      costPanel.hidden = true;
+      costRows.replaceChildren();
+      costTotal.textContent = "";
+    }
   }
 
   open.addEventListener("click", () => {
@@ -123,6 +216,7 @@
       status.textContent = `${file.name} · ${citations.length} citations · ${dialogues} with conversations`;
       drawList();
       drawDetail();
+      drawCosts();
       reportPanel.hidden = false;
     } catch {
       if (version === importVersion) {
