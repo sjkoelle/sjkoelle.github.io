@@ -1,0 +1,51 @@
+.dashboard:has(#juneau-workspace:not([hidden])) { max-width: 1180px; }
+.juneau-workspace { margin-top: 28px; color: #21322d; }
+.juneau-workspace h3 { margin-bottom: 8px; }
+.juneau-workspace label { display: block; font-weight: 650; margin: 12px 0 4px; }
+.juneau-workspace input { max-width: 100%; }
+.juneau-workspace input[type=search] {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #9aada5;
+  border-radius: 6px;
+  padding: 8px;
+  font: inherit;
+}
+.juneau-workspace h4, .juneau-workspace h5, .juneau-workspace h6 { margin: 0 0 7px; }
+.juneau-workspace h4 { font-size: 1.35rem; }
+.juneau-workspace h5 { font-size: 1rem; margin-top: 18px; }
+.juneau-workspace h6 { color: #28594c; font-size: .9rem; }
+.juneau-status { min-height: 1em; color: #4c6259; overflow-wrap: anywhere; }
+.juneau-report { display: grid; grid-template-columns: minmax(230px, .8fr) minmax(0, 2fr); gap: 16px; }
+.juneau-list, .juneau-detail { border: 1px solid #bdccc4; border-radius: 10px; padding: 16px; background: #f9fbf9; }
+.juneau-list { align-self: start; }
+.juneau-list label { margin-top: 0; }
+.juneau-citations { max-height: 56vh; overflow: auto; margin-top: 10px; }
+.juneau-citations button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-bottom: 1px solid #dfe8e2;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.juneau-citations button:hover, .juneau-citations button[aria-current=true] { background: #e4efe8; }
+.juneau-verdict { color: #28594c; justify-self: end; font-size: .82rem; }
+.juneau-reference { grid-column: 1 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.juneau-source, .juneau-reference { color: #4c6259; }
+.juneau-detail { min-width: 0; overflow-wrap: anywhere; }
+.juneau-detail p { white-space: pre-wrap; }
+.juneau-detail blockquote { margin: 8px 0; padding: 10px 12px; border-left: 3px solid #81a598; background: #edf3ef; white-space: pre-wrap; }
+.juneau-turn { border-top: 1px solid #dfe8e2; margin-top: 12px; padding-top: 12px; }
+.juneau-evidence { margin: 10px 0; }
+.juneau-evidence summary { cursor: pointer; font-weight: 650; }
+@media (max-width: 700px) {
+  .juneau-report { grid-template-columns: minmax(0, 1fr); }
+  .juneau-citations { max-height: 220px; }
+}

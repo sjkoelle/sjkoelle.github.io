@@ -6,9 +6,11 @@
   <title>Log in | Samson Koelle</title>
   <link rel="stylesheet" href="/assets/css/all.css" />
   <link rel="stylesheet" href="/assets/css/dashboard.css" />
+  <link rel="stylesheet" href="/assets/css/juneau-audit.css" />
   <meta name="dashboard-google-client-id" content="853231252931-8vej9edr2agv7o3i63lc0nnp97r43qd5.apps.googleusercontent.com" />
   <meta name="dashboard-session-url" content="https://8soh4k9te0.execute-api.us-west-2.amazonaws.com/session" />
   <script src="/assets/js/dashboard.js" defer></script>
+  <script src="/assets/js/juneau-audit.js" defer></script>
 </head>
 <body>
   <div class="site-container">
@@ -33,8 +35,23 @@
           <li><strong>Duplex Music</strong><span>Coming soon</span></li>
           <li><strong>Virtual Cells</strong><span>Coming soon</span></li>
           <li><strong>Market Elasticity</strong><span>Coming soon</span></li>
-          <li><strong>Juneau</strong><span>Coming soon</span></li>
+          <li><strong>Juneau</strong><button type="button" id="open-juneau" aria-controls="juneau-workspace" aria-expanded="false">Open citation reviews</button></li>
         </ul>
+        <section id="juneau-workspace" class="juneau-workspace" aria-labelledby="juneau-heading" hidden>
+          <h3 id="juneau-heading">Juneau citation reviews</h3>
+          <p>Open a saved Juneau audit to see each citation’s verdict, source passages, and conversation. The report stays on this device.</p>
+          <label for="juneau-file">Juneau audit file</label>
+          <input type="file" id="juneau-file" accept=".html,.json,text/html,application/json" />
+          <p id="juneau-status" class="juneau-status" role="status"></p>
+          <div id="juneau-report" class="juneau-report" hidden>
+            <section class="juneau-list" aria-label="Citation occurrences">
+              <label for="juneau-search">Find a citation</label>
+              <input type="search" id="juneau-search" placeholder="Citation, reference, or verdict" />
+              <div id="juneau-citations" class="juneau-citations"></div>
+            </section>
+            <article id="juneau-detail" class="juneau-detail" aria-label="Selected citation" aria-live="polite"></article>
+          </div>
+        </section>
       </section>
     </main>
   </div>
