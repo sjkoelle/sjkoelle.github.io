@@ -39,6 +39,7 @@ async function verifySignIn({ credential }) {
       statusMessage.textContent = "Signed in.";
       signIn.hidden = true;
       toolsPanel.hidden = false;
+      window.dispatchEvent(new CustomEvent("juneau:authenticated", {detail: credential}));
       signOut.focus();
     } else if (response.status === 401 || response.status === 403) {
       showSignIn("This Google account does not have access.");

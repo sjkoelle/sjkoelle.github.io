@@ -60,8 +60,9 @@
     let priced = 0;
     let unknown = 0;
     for (const citation of citations) {
-      for (const turn of citation.conversation) {
-        const metrics = turn?.response?.metrics;
+      const metricsRows = Array.isArray(citation.model_usage) ? citation.model_usage :
+        citation.conversation.map((turn) => turn?.response?.metrics);
+      for (const metrics of metricsRows) {
         if (!metrics) continue;
         const meter = metrics.cost_breakdown ?? legacyBreakdown(metrics);
         const known = meter && Object.keys(costLabels).every((key) => {
@@ -91,7 +92,7 @@
     costRows.parentElement.hidden = false;
     const total = Object.values(totals).reduce((sum, item) => sum + item.cost, 0);
     const incomplete = unknown ? ` · ${unknown} additional exchanges lack a cost breakdown` : "";
-    costTotal.textContent = `${currency.format(total)} estimated total · ${priced} metered exchanges${incomplete}`;
+    costTotal.textContent = `${currency.format(total)} estimated total · ${priced} metered model calls${incomplete}`;
     for (const [key, label] of Object.entries(costLabels)) {
       const row = add(costRows, "tr", "");
       add(row, "th", label).scope = "row";
@@ -110,61 +111,42 @@
   }
 
 
+
   const runForm = document.getElementById("juneau-run");
   const runStatus = document.getElementById("juneau-run-status");
   const graphStatus = document.getElementById("juneau-graph-status");
   const submit = document.getElementById("juneau-submit");
-  const connect = document.getElementById("juneau-connect");
-  const defaultStatus = "AWS review workers are offline. Connect the Juneau worker on this Mac to use these uploads.";
-  const connection = location.hash.match(/^#juneau-worker=([A-Za-z0-9_-]{43})$/);
-  let workerToken = connection?.[1];
-  let connected = false;
+  const api = document.querySelector('meta[name="juneau-api"]').content;
+  const defaultStatus = "Choose a manuscript PDF and cited-PDF ZIP to start the online audit.";
+  let credential;
   let runVersion = 0;
-  if (workerToken) {
-    history.replaceState(history.state, "", location.pathname + location.search);
-    runStatus.textContent = "Open Juneau to connect to the worker on this Mac.";
-  }
 
-  async function requestWorker(path, options = {}) {
-    let response;
-    try {
-      response = await fetch("http://127.0.0.1:8764" + path, {
-        ...options,
-        headers: { Authorization: `Bearer ${workerToken}` },
-        cache: "no-store",
-        credentials: "omit",
-        mode: "cors",
-        redirect: "error",
-        targetAddressSpace: "loopback",
-      });
-    } catch {
-      throw new Error("Could not reach Juneau on this Mac. Check the worker and Chrome’s local network permission.");
-    }
+  window.addEventListener("juneau:authenticated", (event) => {
+    credential = event.detail;
+    submit.disabled = false;
+  });
+
+  async function requestOnline(path, options = {}) {
+    const response = await fetch(api + path, {
+      ...options, headers: { Authorization: `Bearer ${credential}` },
+      cache: "no-store", credentials: "omit", redirect: "error",
+    });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Juneau couldn’t complete this request.");
     return data;
   }
 
-  async function checkWorker() {
-    if (!workerToken || connected) return;
-    const version = runVersion;
-    try {
-      const readiness = await requestWorker("/ready");
-      if (version !== runVersion) return;
-      connected = true;
-      submit.disabled = false;
-      connect.hidden = true;
-      runStatus.textContent = readiness.blocked ?
-        "You can upload both files to check the citation graph. " + readiness.blocked :
-        "Ready to run an audit on this Mac.";
-    } catch (error) {
-      if (version === runVersion) runStatus.textContent = error.message;
-    }
+  async function uploadFile(credentials, file) {
+    const form = new FormData();
+    for (const [name, value] of Object.entries(credentials.fields)) form.append(name, value);
+    form.append("file", file);
+    const response = await fetch(credentials.url, { method: "POST", body: form, credentials: "omit" });
+    if (!response.ok) throw new Error(`Upload failed for ${file.name}. Check the file size or try again.`);
   }
 
   runForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!connected) return;
+    if (!credential) return;
     const version = ++runVersion;
     const input = new FormData(runForm);
     const name = input.get("manuscript").name;
@@ -174,32 +156,44 @@
     clearReport();
     graphStatus.hidden = true;
     status.textContent = "";
-    runStatus.textContent = "Uploading files and checking the citation graph…";
+    runStatus.textContent = "Preparing the online upload…";
     try {
-      const { id, blocked } = await requestWorker("/reviews", { method: "POST", body: input });
+      const { jobId, uploads, started } = await requestOnline("/uploads", { method: "POST" });
+      if (version !== runVersion) return;
+      if (!started) {
+        runStatus.textContent = "Uploading the manuscript and source ZIP…";
+        await Promise.all([uploadFile(uploads.manuscript, input.get("manuscript")),
+          uploadFile(uploads.sources, input.get("sources"))]);
+        if (version !== runVersion) return;
+        await requestOnline(`/reviews/${jobId}`, { method: "POST" });
+      }
       while (version === runVersion) {
-        const { state, report, graph } = await requestWorker(`/reviews/${id}`);
+        const { state, reportUrl, graph, verified } = await requestOnline(`/reviews/${jobId}`);
         if (version !== runVersion) return;
         if (graph) {
           graphStatus.hidden = false;
           graphStatus.textContent = `Citation graph · ${graph.matched} matched · ${graph.missing} missing · ${graph.ambiguous} ambiguous`;
         }
-        if (report) displayReport(report, name);
-        if (state === "blocked") {
-          runStatus.textContent = blocked || "The graph is ready. Verification requires a funded review budget.";
-          return;
-        }
-        if (state === "complete") {
+        if (state === "succeeded") {
+          const response = await fetch(reportUrl, { cache: "no-store", credentials: "omit" });
+          if (!response.ok) throw new Error("The completed audit could not be loaded.");
+          const report = await response.json();
+          if (version !== runVersion) return;
+          displayReport(report, started ? "Existing online audit" : name);
           runStatus.textContent = "Citation audit complete.";
           return;
         }
-        if (state === "failed" || state === "partial") {
-          runStatus.textContent = report ? "The audit stopped. The available results are shown below." :
-            "The audit stopped before producing a report. Check the Juneau worker log.";
+        if (state === "awaiting budget") {
+          runStatus.textContent = "Uploads and citation graph are ready. Verification is paused for the OpenAI budget.";
           return;
         }
-        runStatus.textContent = "Verifying citations. Results appear as Juneau records them.";
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+        if (state !== "running") {
+          runStatus.textContent = `The online audit stopped with status ${state}.`;
+          return;
+        }
+        runStatus.textContent = graph ? `Inspecting citations · ${verified ?? 0} of ${graph.occurrences} processed.` :
+          "Extracting citations and matching the uploaded sources…";
+        await new Promise((resolve) => setTimeout(resolve, 5000));
       }
     } catch (error) {
       if (version === runVersion) runStatus.textContent = error.message;
@@ -313,7 +307,6 @@
     open.setAttribute("aria-expanded", String(!workspace.hidden));
     if (!workspace.hidden) {
       document.getElementById("juneau-manuscript").focus();
-      void checkWorker();
     }
   });
   search.addEventListener("input", drawList);
@@ -341,11 +334,9 @@
   document.getElementById("sign-out").addEventListener("click", () => {
     importVersion++;
     runVersion++;
-    workerToken = undefined;
-    connected = false;
+    credential = undefined;
     submit.disabled = true;
     fileInput.disabled = false;
-    connect.hidden = false;
     graphStatus.hidden = true;
     runForm.reset();
     runStatus.textContent = defaultStatus;

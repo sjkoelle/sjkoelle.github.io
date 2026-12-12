@@ -9,8 +9,9 @@
   <link rel="stylesheet" href="/assets/css/juneau-audit.css?v=upload-1" />
   <meta name="dashboard-google-client-id" content="853231252931-8vej9edr2agv7o3i63lc0nnp97r43qd5.apps.googleusercontent.com" />
   <meta name="dashboard-session-url" content="https://8soh4k9te0.execute-api.us-west-2.amazonaws.com/session" />
-  <script src="/assets/js/dashboard.js" defer></script>
-  <script src="/assets/js/juneau-audit.js?v=upload-1" defer></script>
+  <script src="/assets/js/dashboard.js?v=online-1" defer></script>
+  <meta name="juneau-api" content="https://v66hde93s0.execute-api.us-west-2.amazonaws.com" />
+  <script src="/assets/js/juneau-audit.js?v=online-1" defer></script>
 </head>
 <body>
   <div class="site-container">
@@ -50,10 +51,9 @@
             </label>
             <div class="juneau-submit-row">
               <button type="submit" id="juneau-submit" disabled>Run citation audit</button>
-              <a id="juneau-connect" href="http://127.0.0.1:8764/connect">Connect this Mac</a>
             </div>
           </form>
-          <p id="juneau-run-status" role="status">AWS review workers are offline. Connect the Juneau worker on this Mac to use these uploads.</p>
+          <p id="juneau-run-status" role="status">Choose a manuscript PDF and cited-PDF ZIP to start the online audit.</p>
           <p id="juneau-graph-status" class="juneau-source" role="status" hidden></p>
           <details class="juneau-saved-review">
             <summary>Open a saved audit</summary>
@@ -68,7 +68,7 @@
               <thead><tr><th scope="col">Usage</th><th scope="col">Tokens</th><th scope="col">Estimated cost</th></tr></thead>
               <tbody id="juneau-cost-rows"></tbody>
             </table>
-            <p class="juneau-source">This total covers document-agent calls recorded in the audit. Frontline and hosting costs are unavailable here.</p>
+            <p class="juneau-source">This estimate covers recorded model calls. Online reports include both the frontline and document agents. AWS charges are unavailable here.</p>
           </section>
           <div id="juneau-report" class="juneau-report" hidden>
             <section class="juneau-list" aria-label="Citation occurrences">
