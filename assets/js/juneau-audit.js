@@ -109,6 +109,121 @@
     return element;
   }
 
+
+  const runForm = document.getElementById("juneau-run");
+  const runStatus = document.getElementById("juneau-run-status");
+  const graphStatus = document.getElementById("juneau-graph-status");
+  const submit = document.getElementById("juneau-submit");
+  const connect = document.getElementById("juneau-connect");
+  const defaultStatus = "AWS review workers are offline. Connect the Juneau worker on this Mac to use these uploads.";
+  const connection = location.hash.match(/^#juneau-worker=([A-Za-z0-9_-]{43})$/);
+  let workerToken = connection?.[1];
+  let connected = false;
+  let runVersion = 0;
+  if (workerToken) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+    runStatus.textContent = "Open Juneau to connect to the worker on this Mac.";
+  }
+
+  async function requestWorker(path, options = {}) {
+    let response;
+    try {
+      response = await fetch("http://127.0.0.1:8764" + path, {
+        ...options,
+        headers: { Authorization: `Bearer ${workerToken}` },
+        cache: "no-store",
+        credentials: "omit",
+        mode: "cors",
+        redirect: "error",
+        targetAddressSpace: "loopback",
+      });
+    } catch {
+      throw new Error("Could not reach Juneau on this Mac. Check the worker and Chrome’s local network permission.");
+    }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Juneau couldn’t complete this request.");
+    return data;
+  }
+
+  async function checkWorker() {
+    if (!workerToken || connected) return;
+    const version = runVersion;
+    try {
+      const readiness = await requestWorker("/ready");
+      if (version !== runVersion) return;
+      connected = true;
+      submit.disabled = false;
+      connect.hidden = true;
+      runStatus.textContent = readiness.blocked ?
+        "You can upload both files to check the citation graph. " + readiness.blocked :
+        "Ready to run an audit on this Mac.";
+    } catch (error) {
+      if (version === runVersion) runStatus.textContent = error.message;
+    }
+  }
+
+  runForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!connected) return;
+    const version = ++runVersion;
+    const input = new FormData(runForm);
+    const name = input.get("manuscript").name;
+    submit.disabled = true;
+    fileInput.disabled = true;
+    importVersion++;
+    clearReport();
+    graphStatus.hidden = true;
+    status.textContent = "";
+    runStatus.textContent = "Uploading files and checking the citation graph…";
+    try {
+      const { id, blocked } = await requestWorker("/reviews", { method: "POST", body: input });
+      while (version === runVersion) {
+        const { state, report, graph } = await requestWorker(`/reviews/${id}`);
+        if (version !== runVersion) return;
+        if (graph) {
+          graphStatus.hidden = false;
+          graphStatus.textContent = `Citation graph · ${graph.matched} matched · ${graph.missing} missing · ${graph.ambiguous} ambiguous`;
+        }
+        if (report) displayReport(report, name);
+        if (state === "blocked") {
+          runStatus.textContent = blocked || "The graph is ready. Verification requires a funded review budget.";
+          return;
+        }
+        if (state === "complete") {
+          runStatus.textContent = "Citation audit complete.";
+          return;
+        }
+        if (state === "failed" || state === "partial") {
+          runStatus.textContent = report ? "The audit stopped. The available results are shown below." :
+            "The audit stopped before producing a report. Check the Juneau worker log.";
+          return;
+        }
+        runStatus.textContent = "Verifying citations. Results appear as Juneau records them.";
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+    } catch (error) {
+      if (version === runVersion) runStatus.textContent = error.message;
+    } finally {
+      if (version === runVersion) {
+        submit.disabled = false;
+        fileInput.disabled = false;
+      }
+    }
+  });
+
+  function displayReport(report, name) {
+    const selectedId = selected?.id;
+    citations = report.citations;
+    selected = citations.find((citation) => citation.id === selectedId) ||
+      citations.find((citation) => citation.conversation.length) || citations[0];
+    const dialogues = citations.filter((citation) => citation.conversation.length).length;
+    status.textContent = `${name} · ${citations.length} citations · ${dialogues} with conversations`;
+    drawList();
+    drawDetail();
+    drawCosts();
+    reportPanel.hidden = false;
+  }
+
   function parseReport(text) {
     // Extract the native data block as text. Imported HTML never enters the DOM.
     const embedded = text.match(/<script\s+id="audit"\s+type="application\/json">([\s\S]*?)<\/script>/i);
@@ -196,7 +311,10 @@
   open.addEventListener("click", () => {
     workspace.hidden = !workspace.hidden;
     open.setAttribute("aria-expanded", String(!workspace.hidden));
-    if (!workspace.hidden) fileInput.focus();
+    if (!workspace.hidden) {
+      document.getElementById("juneau-manuscript").focus();
+      void checkWorker();
+    }
   });
   search.addEventListener("input", drawList);
 
@@ -210,14 +328,7 @@
       if (file.size > 25 * 1024 * 1024) throw new Error("Report is too large");
       const report = parseReport(await file.text());
       if (version !== importVersion) return;
-      citations = report.citations;
-      selected = citations.find((citation) => citation.conversation.length) || citations[0];
-      const dialogues = citations.filter((citation) => citation.conversation.length).length;
-      status.textContent = `${file.name} · ${citations.length} citations · ${dialogues} with conversations`;
-      drawList();
-      drawDetail();
-      drawCosts();
-      reportPanel.hidden = false;
+      displayReport(report, file.name);
     } catch {
       if (version === importVersion) {
         status.textContent = "Choose a Juneau citation audit HTML or JSON file under 25 MB.";
@@ -229,6 +340,15 @@
 
   document.getElementById("sign-out").addEventListener("click", () => {
     importVersion++;
+    runVersion++;
+    workerToken = undefined;
+    connected = false;
+    submit.disabled = true;
+    fileInput.disabled = false;
+    connect.hidden = false;
+    graphStatus.hidden = true;
+    runForm.reset();
+    runStatus.textContent = defaultStatus;
     fileInput.value = "";
     clearReport();
     status.textContent = "";

@@ -55,3 +55,11 @@
 .juneau-cost th, .juneau-cost td { border-bottom: 1px solid #d5e1d9; padding: 6px; text-align: left; }
 .juneau-cost thead th:not(:first-child), .juneau-cost td { text-align: right; }
 .juneau-cost p:last-child { margin: 10px 0 0; font-size: .875rem; }
+
+.juneau-uploads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.juneau-uploads .juneau-upload { min-width: 0; display: grid; align-content: start; gap: 8px; margin: 0; padding: 16px; border: 1px solid #bdccc4; border-radius: 10px; background: #f9fbf9; }
+.juneau-upload input { width: 100%; }
+.juneau-submit-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.juneau-saved-review { margin: 20px 0; font-size: .95rem; }
+.juneau-saved-review summary { cursor: pointer; }
+@media (max-width: 600px) { .juneau-uploads { grid-template-columns: minmax(0, 1fr); } }
