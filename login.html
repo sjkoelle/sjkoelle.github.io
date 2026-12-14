@@ -6,7 +6,7 @@
   <title>Log in | Samson Koelle</title>
   <link rel="stylesheet" href="/assets/css/all.css" />
   <link rel="stylesheet" href="/assets/css/dashboard.css" />
-  <link rel="stylesheet" href="/assets/css/juneau-audit.css?v=verdict-1" />
+  <link rel="stylesheet" href="/assets/css/juneau-audit.css?v=history-1" />
   <meta name="dashboard-google-client-id" content="853231252931-8vej9edr2agv7o3i63lc0nnp97r43qd5.apps.googleusercontent.com" />
   <meta name="dashboard-session-url" content="https://8soh4k9te0.execute-api.us-west-2.amazonaws.com/session" />
   <script src="/assets/js/dashboard.js?v=online-1" defer></script>
@@ -16,7 +16,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
   <script src="/assets/js/juneau-format.js?v=chat-1" defer></script>
-  <script src="/assets/js/juneau-audit.js?v=verdict-1" defer></script>
+  <script src="/assets/js/juneau-audit.js?v=history-1" defer></script>
 </head>
 <body>
   <div class="site-container">
@@ -44,6 +44,21 @@
           <li><strong>Juneau</strong><button type="button" id="open-juneau" aria-controls="juneau-workspace" aria-expanded="false">Open Juneau</button></li>
         </ul>
         <section id="juneau-workspace" class="juneau-workspace" aria-labelledby="juneau-heading" hidden>
+          <p class="juneau-source">Online audits and PDFs are saved for 30 days.</p>
+          <div class="juneau-collections">
+            <details id="juneau-history">
+              <summary>Audit history</summary>
+              <p id="juneau-history-status" class="juneau-source" role="status"></p>
+              <ul id="juneau-history-list" class="juneau-collection-list"></ul>
+            </details>
+            <details id="juneau-library">
+              <summary>Paper library</summary>
+              <label for="juneau-paper-search">Find a paper</label>
+              <input id="juneau-paper-search" type="search" placeholder="Title or filename" />
+              <p id="juneau-library-status" class="juneau-source" role="status"></p>
+              <ul id="juneau-library-list" class="juneau-collection-list"></ul>
+            </details>
+          </div>
           <h3 id="juneau-heading">Run a citation audit</h3>
           <form id="juneau-run" class="juneau-uploads" aria-describedby="juneau-run-status">
             <label class="juneau-upload" for="juneau-manuscript">
@@ -51,13 +66,17 @@
               <input type="file" id="juneau-manuscript" name="manuscript" accept=".pdf,application/pdf" required />
             </label>
             <label class="juneau-upload" for="juneau-sources">
-              <strong>Cited PDFs ZIP</strong>
+              <strong id="juneau-zip-label">Cited PDFs ZIP</strong>
               <input type="file" id="juneau-sources" name="sources" accept=".zip,application/zip" required />
             </label>
             <div class="juneau-submit-row">
               <button type="submit" id="juneau-submit" disabled>Run citation audit</button>
             </div>
           </form>
+          <p id="juneau-rerun" class="juneau-source" hidden>
+            <span id="juneau-rerun-label"></span>
+            <button id="juneau-rerun-clear" type="button">Clear selection</button>
+          </p>
           <p id="juneau-run-status" role="status">Choose a manuscript PDF and cited-PDF ZIP to start the online audit.</p>
           <p id="juneau-graph-status" class="juneau-source" role="status" hidden></p>
           <details class="juneau-saved-review">
@@ -65,9 +84,10 @@
             <label for="juneau-file">Saved Juneau audit file</label>
             <input type="file" id="juneau-file" accept=".html,.json,text/html,application/json" />
           </details>
-          <p id="juneau-status" class="juneau-status" role="status"></p>
+          <p id="juneau-status" tabindex="-1" class="juneau-status" role="status"></p>
           <section id="juneau-cost" class="juneau-cost" aria-labelledby="juneau-cost-heading" hidden>
             <h4 id="juneau-cost-heading">Review cost</h4>
+            <p id="juneau-cache-summary" hidden></p>
             <p id="juneau-cost-total"></p>
             <table>
               <thead><tr><th scope="col">Usage</th><th scope="col">Tokens</th><th scope="col">Estimated cost</th></tr></thead>

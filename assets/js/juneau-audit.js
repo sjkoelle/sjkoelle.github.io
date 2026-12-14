@@ -136,6 +136,145 @@
     return data;
   }
 
+  const history = document.getElementById("juneau-history");
+  const historyList = document.getElementById("juneau-history-list");
+  const historyStatus = document.getElementById("juneau-history-status");
+  const libraryPanel = document.getElementById("juneau-library");
+  const libraryList = document.getElementById("juneau-library-list");
+  const libraryStatus = document.getElementById("juneau-library-status");
+  const paperSearch = document.getElementById("juneau-paper-search");
+  const manuscriptInput = document.getElementById("juneau-manuscript");
+  const sourcesInput = document.getElementById("juneau-sources");
+  const rerunPanel = document.getElementById("juneau-rerun");
+  const cacheSummary = document.getElementById("juneau-cache-summary");
+  const auditDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  let rerun;
+  let papers = [];
+  let viewVersion = 0;
+
+  function selectRerun(audit) {
+    rerun = audit;
+    sourcesInput.value = "";
+    sourcesInput.required = !audit;
+    rerunPanel.hidden = !audit;
+    document.getElementById("juneau-zip-label").textContent = audit ? "Replacement cited PDFs ZIP (optional)" : "Cited PDFs ZIP";
+    document.getElementById("juneau-rerun-label").textContent = audit ?
+      "Reusing the source bundle from " + audit.manuscript + " · " + auditDate.format(audit.created * 1000) + "." : "";
+    submit.textContent = audit ? "Rerun citation audit" : "Run citation audit";
+    runStatus.textContent = audit ? "Choose a revised manuscript PDF." : defaultStatus;
+    if (audit) manuscriptInput.focus();
+  }
+
+  document.getElementById("juneau-rerun-clear").addEventListener("click", () => selectRerun());
+
+  async function openAudit(audit) {
+    const current = ++viewVersion;
+    latestRequested = true;
+    importVersion++;
+    historyStatus.textContent = "Opening " + audit.manuscript + "…";
+    try {
+      const { state, reportUrl, graph, verified } = await requestOnline("/reviews/" + audit.id);
+      if (current !== viewVersion) return;
+      if (state !== "succeeded") {
+        historyStatus.textContent = state === "running" && graph ?
+          (verified ?? 0) + " of " + graph.occurrences + " citation occurrences processed." :
+          "Audit status · " + state.replaceAll("_", " ");
+        return;
+      }
+      const response = await fetch(reportUrl, { cache: "no-store", credentials: "omit" });
+      if (!response.ok) throw new Error("The saved audit could not be loaded.");
+      const report = await response.json();
+      if (current !== viewVersion) return;
+      displayReport(report, audit.manuscript, audit.id);
+      historyStatus.textContent = "Opened " + audit.manuscript + ".";
+      status.focus();
+    } catch (error) {
+      if (current === viewVersion) historyStatus.textContent = error.message;
+    }
+  }
+
+  async function loadHistory() {
+    if (!credential) return;
+    const session = credential;
+    try {
+      const { audits } = await requestOnline("/audit-history");
+      if (session !== credential) return;
+      historyList.replaceChildren();
+      historyStatus.textContent = audits.length ? "" : "No online audits saved yet.";
+      for (const audit of audits) {
+        const card = add(historyList, "li");
+        const meta = add(card, "article");
+        add(meta, "strong", audit.manuscript);
+        add(meta, "div", auditDate.format(audit.created * 1000) + " · " + audit.state.replaceAll("_", " "), "juneau-source");
+        const actions = add(card, "div");
+        const view = add(actions, "button", audit.state === "succeeded" ? "Open audit" : "Check status");
+        view.type = "button";
+        view.addEventListener("click", () => void openAudit(audit));
+        if (audit.sourceBundleId && audit.state !== "running") {
+          const again = add(actions, "button", "Rerun");
+          again.type = "button";
+          again.addEventListener("click", () => selectRerun(audit));
+        }
+      }
+    } catch (error) {
+      if (session === credential) historyStatus.textContent = error.message;
+    }
+  }
+
+  async function openPaper(paper) {
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    try {
+      const { url } = await requestOnline("/papers/" + paper.sha256);
+      if (tab) {
+        tab.location.replace(url);
+      } else {
+        libraryStatus.textContent = "";
+        const link = add(libraryStatus, "a", "Open " + paper.title);
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+    } catch (error) {
+      if (tab) tab.close();
+      libraryStatus.textContent = error.message;
+    }
+  }
+
+  function drawLibrary() {
+    const query = paperSearch.value.trim().toLowerCase();
+    const results = papers.filter((paper) => (paper.title + " " + paper.filename).toLowerCase().includes(query));
+    libraryList.replaceChildren();
+    libraryStatus.textContent = results.length ? results.length + (results.length === 1 ? " paper" : " papers") :
+      (query ? "No matching papers." : "No PDFs saved yet.");
+    for (const paper of results) {
+      const card = add(libraryList, "li");
+      const meta = add(card, "article");
+      add(meta, "strong", paper.title);
+      add(meta, "div", paper.manuscript ? "Manuscript" : "Cited source", "juneau-source");
+      const button = add(card, "button", "Open PDF");
+      button.type = "button";
+      button.addEventListener("click", () => void openPaper(paper));
+    }
+  }
+
+  async function loadLibrary() {
+    if (!credential) return;
+    const session = credential;
+    try {
+      const data = await requestOnline("/paper-library");
+      if (session !== credential) return;
+      papers = data.papers;
+      drawLibrary();
+    } catch (error) {
+      if (session === credential) libraryStatus.textContent = error.message;
+    }
+  }
+
+  history.addEventListener("toggle", () => { if (history.open) void loadHistory(); });
+  libraryPanel.addEventListener("toggle", () => { if (libraryPanel.open) void loadLibrary(); });
+  paperSearch.addEventListener("input", drawLibrary);
+
   async function uploadFile(credentials, file) {
     const form = new FormData();
     for (const [name, value] of Object.entries(credentials.fields)) form.append(name, value);
@@ -150,6 +289,10 @@
     const version = ++runVersion;
     const input = new FormData(runForm);
     const name = input.get("manuscript").name;
+    const sourceFile = input.get("sources");
+    const sourceBundleId = sourceFile?.size ? undefined : rerun?.sourceBundleId;
+    const previousAuditId = rerun?.id;
+    viewVersion++;
     submit.disabled = true;
     fileInput.disabled = true;
     importVersion++;
@@ -158,15 +301,20 @@
     status.textContent = "";
     runStatus.textContent = "Preparing the online upload…";
     try {
-      const { jobId, uploads, started } = await requestOnline("/uploads", { method: "POST" });
+      const { jobId, uploads, resume } = await requestOnline("/uploads", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ manuscript: name, sourceBundleId, previousAuditId }),
+      });
       if (version !== runVersion) return;
-      if (!started) {
-        runStatus.textContent = "Uploading the manuscript and source ZIP…";
-        await Promise.all([uploadFile(uploads.manuscript, input.get("manuscript")),
-          uploadFile(uploads.sources, input.get("sources"))]);
+      if (!resume) {
+        runStatus.textContent = sourceBundleId ? "Uploading the manuscript and using the saved source bundle…" :
+          "Uploading the manuscript and source ZIP…";
+        const files = [uploadFile(uploads.manuscript, input.get("manuscript"))];
+        if (uploads.sources) files.push(uploadFile(uploads.sources, sourceFile));
+        await Promise.all(files);
         if (version !== runVersion) return;
-        await requestOnline(`/reviews/${jobId}`, { method: "POST" });
       }
+      await requestOnline("/reviews/" + jobId, { method: "POST" });
       while (version === runVersion) {
         const { state, reportUrl, graph, verified } = await requestOnline(`/reviews/${jobId}`);
         if (version !== runVersion) return;
@@ -179,7 +327,10 @@
           if (!response.ok) throw new Error("The completed audit could not be loaded.");
           const report = await response.json();
           if (version !== runVersion) return;
-          displayReport(report, started ? "Existing online audit" : name, jobId);
+          viewVersion++;
+          displayReport(report, report.manuscript || name, jobId);
+          selectRerun();
+          runForm.reset();
           runStatus.textContent = "Citation audit complete.";
           return;
         }
@@ -201,6 +352,8 @@
       if (version === runVersion) {
         submit.disabled = false;
         fileInput.disabled = false;
+        if (history.open) void loadHistory();
+        if (libraryPanel.open) void loadLibrary();
       }
     }
   });
@@ -368,16 +521,16 @@
   async function loadLatestAudit() {
     if (!credential || latestRequested || citations.length) return;
     latestRequested = true;
-    const version = runVersion;
+    const version = ++viewVersion;
     try {
       const {jobId} = await requestOnline("/reviews/latest");
-      if (version !== runVersion || !jobId) return;
+      if (version !== viewVersion || !jobId) return;
       const {state, reportUrl} = await requestOnline(`/reviews/${jobId}`);
-      if (state !== "succeeded" || version !== runVersion) return;
+      if (state !== "succeeded" || version !== viewVersion) return;
       const response = await fetch(reportUrl, {cache: "no-store", credentials: "omit"});
       if (!response.ok) return;
       const report = await response.json();
-      if (version === runVersion && !citations.length) displayReport(report, "Latest online audit", jobId);
+      if (version === viewVersion && !citations.length) displayReport(report, report.manuscript || "Latest online audit", jobId);
     } catch {
       latestRequested = false;
     }
@@ -400,6 +553,15 @@
     drawList();
     drawDetail();
     drawCosts();
+    const cache = report.cache;
+    cacheSummary.hidden = !cache;
+    if (cache) {
+      const readings = cache.requests ?
+        cache.hits + " of " + cache.requests + " metered document-agent calls used cached input · " +
+        cache.cachedInputTokens.toLocaleString() + " tokens read · " + cache.cacheWriteTokens.toLocaleString() + " tokens written." :
+        "No document-agent cache measurements recorded.";
+      cacheSummary.textContent = readings + " Configured cache window " + cache.ttlMinutes + " min.";
+    }
     reportPanel.hidden = false;
   }
 
@@ -572,6 +734,7 @@
     const file = fileInput.files[0];
     const version = ++importVersion;
     if (!file) return;
+    viewVersion++;
     clearReport();
     status.textContent = "Opening report…";
     try {
@@ -592,7 +755,15 @@
     importVersion++;
     runVersion++;
     latestRequested = false;
+    viewVersion++;
     credential = undefined;
+    history.open = false;
+    libraryPanel.open = false;
+    historyList.replaceChildren();
+    libraryList.replaceChildren();
+    paperSearch.value = "";
+    papers = [];
+    selectRerun();
     submit.disabled = true;
     fileInput.disabled = false;
     graphStatus.hidden = true;
