@@ -460,6 +460,13 @@
   const threads = new Map();
   const watchers = new Map();
   const drafts = new Map();
+  const followUpModels = new Map([
+    ["gpt-6-luna", "GPT-6 Luna"],
+    ["gpt-6.1-terra", "GPT-6.1 Terra"],
+    ["gpt-6.2-sol", "GPT-6.2 Sol"],
+  ]);
+  let followUpModel = "gpt-6-luna";
+  let followUpSearch = false;
 
   function rich(parent, value) {
     const node = add(parent, "div", value ?? "");
@@ -519,6 +526,23 @@
     if (selected?.id === citation) drawChatReplies();
   }
 
+  function citeWebFinding(finding) {
+    const numbers = new Map();
+    const inserts = new Map();
+    for (const source of finding.sources) {
+      if (!/^https?:\/\/[^\s<>\\]+$/i.test(source.url)) continue;
+      if (!numbers.has(source.url)) numbers.set(source.url, numbers.size + 1);
+      const link = "[Web " + numbers.get(source.url) + "](<" + source.url + ">)";
+      if (!inserts.has(source.end)) inserts.set(source.end, new Set());
+      inserts.get(source.end).add(link);
+    }
+    const characters = Array.from(finding.text);
+    for (const [index, links] of [...inserts].sort(([a], [b]) => b - a)) {
+      characters.splice(index, 0, " " + [...links].join(" "));
+    }
+    return characters.join("");
+  }
+
   function drawChatReplies() {
     const node = detail.querySelector(".juneau-chat-replies");
     if (!node || !selected) return;
@@ -529,18 +553,28 @@
       const author = add(thread, "div", "", "juneau-user-message");
       add(author, "h6", "You");
       rich(author, message.question);
-      add(thread, "h6", "Document agent");
+      const modelName = followUpModels.get(message.model);
+      add(thread, "h6", modelName ? "Document agent · " + modelName : "Document agent");
       if (message.state === "answered") {
         rich(thread, message.response?.answer);
         showEvidence(thread, message.response?.evidence);
-        const usage = message.model_usage?.flatMap((call) => Object.values(call.cost_breakdown || {})) || [];
+        if (message.webFindings?.length || message.webError) {
+          add(thread, "h6", "Web research");
+          for (const finding of message.webFindings || []) rich(thread, citeWebFinding(finding));
+          if (message.webError) add(thread, "p", message.webError, "juneau-source");
+        }
+        const usage = message.model_usage || [];
         if (usage.length) {
-          const cost = usage.reduce((sum, part) => sum + Number(part.estimated_usd || 0), 0);
-          add(thread, "p", `Follow-up model cost · ${currency.format(cost)}`, "juneau-source");
+          const tokens = usage.flatMap((call) => Object.values(call.cost_breakdown || {}))
+            .reduce((sum, part) => sum + Number(part.estimated_usd || 0), 0);
+          const search = usage.reduce((sum, call) => sum + Number(call.web_search_usd || 0), 0);
+          add(thread, "p", "Follow-up estimated cost · " + currency.format(tokens + search) +
+            (search ? " · Web searches " + currency.format(search) : ""), "juneau-source");
         }
       } else {
         const label = message.state === "sending" ? "Sending…" :
-          message.state === "pending" ? "Reading the cited PDF…" : message.error;
+          message.state === "pending" ? (message.searchWeb ? "Reading the PDF and researching the web…" :
+            "Reading the cited PDF…") : message.error;
         add(thread, "p", label, "juneau-source");
       }
     }
@@ -617,6 +651,18 @@
     input.placeholder = "Ask a follow-up about this citation";
     input.value = drafts.get(citation.id) || "";
     input.addEventListener("input", () => drafts.set(citation.id, input.value));
+    const options = add(form, "div", "", "juneau-follow-up-options");
+    const modelLabel = add(options, "label", "Model");
+    const modelSelect = add(modelLabel, "select");
+    for (const [id, name] of followUpModels) add(modelSelect, "option", name).value = id;
+    modelSelect.value = followUpModel;
+    modelSelect.addEventListener("change", () => { followUpModel = modelSelect.value; });
+    const webLabel = add(options, "label");
+    const web = add(webLabel, "input");
+    web.type = "checkbox";
+    web.checked = followUpSearch;
+    web.addEventListener("change", () => { followUpSearch = web.checked; });
+    add(webLabel, "span", "Search the web");
     const button = add(form, "button", "Send");
     button.type = "submit";
     const notice = add(form, "p", "", "juneau-chat-status");
@@ -625,16 +671,17 @@
       event.preventDefault();
       const question = input.value.trim();
       if (!question || !credential || button.disabled) return;
-      const earlier = threads.get(citation.id)?.find(
-        (message) => message.state === "send_failed" && message.question === question
-      );
+      const model = modelSelect.value;
+      const searchWeb = web.checked;
+      const earlier = threads.get(citation.id)?.find((message) => message.state === "send_failed" &&
+        message.question === question && message.model === model && message.searchWeb === searchWeb);
       const id = earlier?.id ?? crypto.randomUUID().replaceAll("-", "");
-      const submitted = { id, question, state: "sending" };
+      const submitted = { id, question, model, searchWeb, state: "sending" };
       notice.textContent = "";
       updateChat(job, citation.id, submitted);
       try {
         const message = await requestOnline(chatPath(job, citation.id), {
-          method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, question}),
+          method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, question, model, searchWeb}),
         });
         if (job !== onlineJobId) return;
         if (drafts.get(citation.id)?.trim() === question) drafts.delete(citation.id);
@@ -885,6 +932,8 @@
     libraryList.replaceChildren();
     paperSearch.value = "";
     papers = [];
+    followUpModel = "gpt-6-luna";
+    followUpSearch = false;
     selectRerun();
     submit.disabled = true;
     fileInput.disabled = false;
