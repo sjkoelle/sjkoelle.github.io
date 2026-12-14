@@ -120,16 +120,25 @@
   const defaultStatus = "Choose a manuscript PDF and cited-PDF ZIP to start the online audit.";
   let credential;
   let runVersion = 0;
+  let uploading = false;
+  let trackedAudit;
+  let selectedAudit;
+  let latestRequested = false;
+  const stateLabel = (state) => ({
+    running: "In progress", succeeded: "Completed", timed_out: "Timed out",
+    failed: "Failed", aborted: "Canceled", pending_redrive: "Waiting to resume",
+  }[state] ?? state.replaceAll("_", " "));
 
   window.addEventListener("juneau:authenticated", (event) => {
     credential = event.detail;
-    submit.disabled = false;
+    submit.disabled = uploading || Boolean(trackedAudit);
     const linkedAudit = new URL(window.location.href).searchParams.get("audit");
     if (/^[a-f0-9]{24}$/.test(linkedAudit) && !latestRequested) {
-      workspace.hidden = false;
-      open.setAttribute("aria-expanded", "true");
+      showWorkspace();
+      history.open = true;
       void openAudit(linkedAudit, undefined, status);
     }
+    void loadHistory();
   });
 
   async function requestOnline(path, options = {}) {
@@ -138,7 +147,11 @@
       cache: "no-store", credentials: "omit", redirect: "error",
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Juneau couldn’t complete this request.");
+    if (!response.ok) {
+      const error = new Error(data.error || "Juneau couldn’t complete this request.");
+      error.status = response.status;
+      throw error;
+    }
     return data;
   }
 
@@ -173,18 +186,90 @@
 
   document.getElementById("juneau-rerun-clear").addEventListener("click", () => selectRerun());
 
-  async function openAudit(id, name, progress = historyStatus) {
+  function showWorkspace() {
+    workspace.hidden = false;
+    open.setAttribute("aria-expanded", "true");
+  }
+
+  function watchAudit(id, name, initialState) {
+    if (trackedAudit === id) return;
+    trackedAudit = id;
+    submit.disabled = true;
+    graphStatus.hidden = true;
+    const initialView = viewVersion;
+    void (async () => {
+      let review = initialState;
+      try {
+        while (trackedAudit === id) {
+          if (!review) {
+            try {
+              review = await requestOnline("/reviews/" + id);
+            } catch (error) {
+              if (trackedAudit !== id) return;
+              if (error.status === 401 || error.status === 403 || error.status === 404 || error.status === 410) throw error;
+              runStatus.textContent = "Couldn’t check audit progress. Reconnecting…";
+              await new Promise((resolve) => setTimeout(resolve, 10000));
+              continue;
+            }
+          }
+          if (trackedAudit !== id) return;
+          const { state, graph, verified } = review;
+          const title = name || "Citation audit";
+          if (graph) {
+            graphStatus.hidden = false;
+            graphStatus.textContent = "Citation graph · " + graph.matched + " matched · " + graph.missing +
+              " missing · " + graph.ambiguous + " ambiguous";
+          }
+          if (state === "succeeded") {
+            runStatus.textContent = title + " · Audit complete.";
+            if (selectedAudit === id || (initialView === viewVersion && !citations.length)) {
+              await openAudit(id, name, status, review);
+            }
+            return;
+          }
+          if (!["running", "awaiting budget", "awaiting uploads", "pending_redrive"].includes(state)) {
+            runStatus.textContent = title + " · " + stateLabel(state) + ".";
+            return;
+          }
+          runStatus.textContent = title + " · " + (
+            state === "awaiting budget" ? "Waiting for verification budget." :
+            state === "awaiting uploads" ? "Starting audit…" :
+            state === "pending_redrive" ? "Waiting to resume verification…" :
+            graph ? (verified ?? 0) + " of " + graph.occurrences + " citation occurrences processed." :
+            "Extracting citations and matching sources…"
+          );
+          review = undefined;
+          await new Promise((resolve) => setTimeout(resolve, state === "awaiting budget" ? 20000 : 6000));
+        }
+      } catch (error) {
+        if (trackedAudit === id) runStatus.textContent = error.message;
+      } finally {
+        if (trackedAudit === id) {
+          trackedAudit = undefined;
+          submit.disabled = !credential || uploading;
+          if (history.open) void loadHistory();
+          if (libraryPanel.open) void loadLibrary();
+        }
+      }
+    })();
+  }
+
+  async function openAudit(id, name, progress = historyStatus, review) {
     const current = ++viewVersion;
+    selectedAudit = id;
     latestRequested = true;
     importVersion++;
     progress.textContent = name ? "Opening " + name + "…" : "Opening saved audit…";
     try {
-      const { state, reportUrl, graph, verified } = await requestOnline("/reviews/" + id);
+      review ??= await requestOnline("/reviews/" + id);
+      const { state, reportUrl } = review;
       if (current !== viewVersion) return;
       if (state !== "succeeded") {
-        progress.textContent = state === "running" && graph ?
-          (verified ?? 0) + " of " + graph.occurrences + " citation occurrences processed." :
-          "Audit status · " + state.replaceAll("_", " ");
+        progress.textContent = "Audit status · " + stateLabel(state);
+        if (["running", "awaiting budget", "pending_redrive"].includes(state)) {
+          watchAudit(id, name, review);
+          runStatus.focus();
+        }
         return;
       }
       const response = await fetch(reportUrl, { cache: "no-store", credentials: "omit" });
@@ -200,21 +285,39 @@
     }
   }
 
-  async function loadHistory() {
+  let historyRequest;
+  async function loadHistory({ openLatest = false } = {}) {
     if (!credential) return;
     const session = credential;
+    if (historyRequest?.session !== session) {
+      const promise = requestOnline("/audit-history");
+      historyRequest = { session, promise };
+      const release = () => { if (historyRequest?.promise === promise) historyRequest = undefined; };
+      void promise.then(release, release);
+    }
     try {
-      const { audits } = await requestOnline("/audit-history");
+      const { audits } = await historyRequest.promise;
       if (session !== credential) return;
+      const active = audits.find((audit) => ["running", "pending_redrive"].includes(audit.state));
+      if (active) {
+        showWorkspace();
+        history.open = true;
+        if (openLatest && !latestRequested) latestRequested = true;
+        watchAudit(active.id, active.manuscript);
+      } else if (openLatest && !latestRequested && !citations.length) {
+        const latest = audits.find((audit) => audit.state === "succeeded");
+        if (latest) void openAudit(latest.id, latest.manuscript, status);
+      }
       historyList.replaceChildren();
       historyStatus.textContent = audits.length ? "" : "No online audits saved yet.";
       for (const audit of audits) {
         const card = add(historyList, "li");
         const meta = add(card, "article");
         add(meta, "strong", audit.manuscript);
-        add(meta, "div", auditDate.format(audit.created * 1000) + " · " + audit.state.replaceAll("_", " "), "juneau-source");
+        add(meta, "div", auditDate.format(audit.created * 1000) + " · " + stateLabel(audit.state), "juneau-source");
         const actions = add(card, "div");
-        const view = add(actions, "a", audit.state === "succeeded" ? "Open audit" : "Check status");
+        const view = add(actions, "a", audit.state === "succeeded" ? "Open audit" :
+          audit.state === "running" ? "View progress" : "Check status");
         const url = new URL(window.location.href);
         url.searchParams.set("audit", audit.id);
         view.href = url.href;
@@ -299,7 +402,8 @@
 
   runForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!credential) return;
+    if (!credential || uploading || trackedAudit) return;
+    uploading = true;
     const version = ++runVersion;
     const input = new FormData(runForm);
     const name = input.get("manuscript").name;
@@ -329,52 +433,32 @@
         if (version !== runVersion) return;
       }
       await requestOnline("/reviews/" + jobId, { method: "POST" });
-      while (version === runVersion) {
-        const { state, reportUrl, graph, verified } = await requestOnline(`/reviews/${jobId}`);
-        if (version !== runVersion) return;
-        if (graph) {
-          graphStatus.hidden = false;
-          graphStatus.textContent = `Citation graph · ${graph.matched} matched · ${graph.missing} missing · ${graph.ambiguous} ambiguous`;
-        }
-        if (state === "succeeded") {
-          const response = await fetch(reportUrl, { cache: "no-store", credentials: "omit" });
-          if (!response.ok) throw new Error("The completed audit could not be loaded.");
-          const report = await response.json();
-          if (version !== runVersion) return;
-          viewVersion++;
-          displayReport(report, report.manuscript || name, jobId);
-          selectRerun();
-          runForm.reset();
-          runStatus.textContent = "Citation audit complete.";
-          return;
-        }
-        if (state === "awaiting budget") {
-          runStatus.textContent = "Uploads and citation graph are ready. Verification is paused for the OpenAI budget.";
-          return;
-        }
-        if (state !== "running") {
-          runStatus.textContent = `The online audit stopped with status ${state}.`;
-          return;
-        }
-        runStatus.textContent = graph ? `Inspecting citations · ${verified ?? 0} of ${graph.occurrences} processed.` :
-          "Extracting citations and matching the uploaded sources…";
-        await new Promise((resolve) => setTimeout(resolve, 5000));
-      }
+      if (version !== runVersion) return;
+      const url = new URL(window.location.href);
+      url.searchParams.set("audit", jobId);
+      window.history.replaceState(null, "", url.href);
+      selectedAudit = jobId;
+      selectRerun();
+      runForm.reset();
+      history.open = true;
+      watchAudit(jobId, name);
+      void loadHistory();
     } catch (error) {
-      if (version === runVersion) runStatus.textContent = error.message;
+      if (version === runVersion) {
+        runStatus.textContent = error.message;
+        void loadHistory();
+      }
     } finally {
       if (version === runVersion) {
-        submit.disabled = false;
+        uploading = false;
+        submit.disabled = !credential || Boolean(trackedAudit);
         fileInput.disabled = false;
-        if (history.open) void loadHistory();
-        if (libraryPanel.open) void loadLibrary();
       }
     }
   });
 
 
   let onlineJobId;
-  let latestRequested = false;
   const threads = new Map();
   const watchers = new Map();
   const drafts = new Map();
@@ -530,24 +614,6 @@
     });
     drawChatReplies();
     void loadChat(job, citation.id);
-  }
-
-  async function loadLatestAudit() {
-    if (!credential || latestRequested || citations.length) return;
-    latestRequested = true;
-    const version = ++viewVersion;
-    try {
-      const {jobId} = await requestOnline("/reviews/latest");
-      if (version !== viewVersion || !jobId) return;
-      const {state, reportUrl} = await requestOnline(`/reviews/${jobId}`);
-      if (state !== "succeeded" || version !== viewVersion) return;
-      const response = await fetch(reportUrl, {cache: "no-store", credentials: "omit"});
-      if (!response.ok) return;
-      const report = await response.json();
-      if (version === viewVersion && !citations.length) displayReport(report, report.manuscript || "Latest online audit", jobId);
-    } catch {
-      latestRequested = false;
-    }
   }
 
   function displayReport(report, name, jobId) {
@@ -739,7 +805,8 @@
     open.setAttribute("aria-expanded", String(!workspace.hidden));
     if (!workspace.hidden) {
       document.getElementById("juneau-manuscript").focus();
-      void loadLatestAudit();
+      history.open = true;
+      void loadHistory({ openLatest: true });
     }
   });
   search.addEventListener("input", () => drawList());
@@ -748,6 +815,7 @@
     const file = fileInput.files[0];
     const version = ++importVersion;
     if (!file) return;
+    selectedAudit = undefined;
     viewVersion++;
     clearReport();
     status.textContent = "Opening report…";
@@ -769,6 +837,9 @@
     importVersion++;
     runVersion++;
     latestRequested = false;
+    trackedAudit = undefined;
+    selectedAudit = undefined;
+    uploading = false;
     viewVersion++;
     credential = undefined;
     history.open = false;
