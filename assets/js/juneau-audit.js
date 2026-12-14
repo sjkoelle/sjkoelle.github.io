@@ -124,6 +124,12 @@
   window.addEventListener("juneau:authenticated", (event) => {
     credential = event.detail;
     submit.disabled = false;
+    const linkedAudit = new URL(window.location.href).searchParams.get("audit");
+    if (/^[a-f0-9]{24}$/.test(linkedAudit) && !latestRequested) {
+      workspace.hidden = false;
+      open.setAttribute("aria-expanded", "true");
+      void openAudit(linkedAudit, undefined, status);
+    }
   });
 
   async function requestOnline(path, options = {}) {
@@ -167,16 +173,16 @@
 
   document.getElementById("juneau-rerun-clear").addEventListener("click", () => selectRerun());
 
-  async function openAudit(audit) {
+  async function openAudit(id, name, progress = historyStatus) {
     const current = ++viewVersion;
     latestRequested = true;
     importVersion++;
-    historyStatus.textContent = "Opening " + audit.manuscript + "…";
+    progress.textContent = name ? "Opening " + name + "…" : "Opening saved audit…";
     try {
-      const { state, reportUrl, graph, verified } = await requestOnline("/reviews/" + audit.id);
+      const { state, reportUrl, graph, verified } = await requestOnline("/reviews/" + id);
       if (current !== viewVersion) return;
       if (state !== "succeeded") {
-        historyStatus.textContent = state === "running" && graph ?
+        progress.textContent = state === "running" && graph ?
           (verified ?? 0) + " of " + graph.occurrences + " citation occurrences processed." :
           "Audit status · " + state.replaceAll("_", " ");
         return;
@@ -185,11 +191,12 @@
       if (!response.ok) throw new Error("The saved audit could not be loaded.");
       const report = await response.json();
       if (current !== viewVersion) return;
-      displayReport(report, audit.manuscript, audit.id);
-      historyStatus.textContent = "Opened " + audit.manuscript + ".";
+      const title = name || report.manuscript || "Saved audit";
+      displayReport(report, title, id);
+      if (progress !== status) progress.textContent = "Opened " + title + ".";
       status.focus();
     } catch (error) {
-      if (current === viewVersion) historyStatus.textContent = error.message;
+      if (current === viewVersion) progress.textContent = error.message;
     }
   }
 
@@ -207,9 +214,16 @@
         add(meta, "strong", audit.manuscript);
         add(meta, "div", auditDate.format(audit.created * 1000) + " · " + audit.state.replaceAll("_", " "), "juneau-source");
         const actions = add(card, "div");
-        const view = add(actions, "button", audit.state === "succeeded" ? "Open audit" : "Check status");
-        view.type = "button";
-        view.addEventListener("click", () => void openAudit(audit));
+        const view = add(actions, "a", audit.state === "succeeded" ? "Open audit" : "Check status");
+        const url = new URL(window.location.href);
+        url.searchParams.set("audit", audit.id);
+        view.href = url.href;
+        view.addEventListener("click", (event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          window.history.replaceState(null, "", url.href);
+          void openAudit(audit.id, audit.manuscript);
+        });
         if (audit.sourceBundleId && audit.state !== "running") {
           const again = add(actions, "button", "Rerun");
           again.type = "button";
