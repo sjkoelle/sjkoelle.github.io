@@ -391,10 +391,12 @@
     onlineJobId = jobId;
     const selectedId = selected?.id;
     citations = report.citations;
+    const firstVerdict = verdictOrder.find((key) => citations.some((citation) => verdictKey(citation) === key));
     selected = citations.find((citation) => citation.id === selectedId) ||
-      citations.find((citation) => citation.conversation.length) || citations[0];
+      citations.find((citation) => verdictKey(citation) === firstVerdict);
     const dialogues = citations.filter((citation) => citation.conversation.length).length;
     status.textContent = `${name} · ${citations.length} citations · ${dialogues} with conversations`;
+    drawVerdictFilters();
     drawList();
     drawDetail();
     drawCosts();
@@ -441,27 +443,99 @@
     drawComposer(citation);
   }
 
-  function drawList() {
-    list.replaceChildren();
-    const term = search.value.trim().toLocaleLowerCase();
+
+  const filters = document.getElementById("juneau-verdict-filters");
+  const resultCount = document.getElementById("juneau-result-count");
+  const verdictLabels = new Map([
+    ["supported", "Supported"],
+    ["partly supported", "Partly supported"],
+    ["unsupported", "Unsupported"],
+    ["uncertain", "Uncertain"],
+    ["source unavailable", "Source unavailable"],
+    ["pending", "Pending"],
+    ["other", "Other verdicts"],
+  ]);
+  const verdictOrder = ["unsupported", "partly supported", "uncertain", "source unavailable",
+    "pending", "supported", "other"];
+  let verdictFilter = "all";
+
+  function verdictKey(citation) {
+    const key = citation.status.trim().toLowerCase();
+    return verdictLabels.has(key) ? key : "other";
+  }
+
+  function drawVerdictFilters() {
+    filters.replaceChildren();
+    const counts = new Map([...verdictLabels.keys()].map((key) => [key, 0]));
     for (const citation of citations) {
-      const index = `[${citation.number}] ${citation.reference} ${citation.context} ${citation.status}`;
-      if (!index.toLocaleLowerCase().includes(term)) continue;
-      const button = add(list, "button", "");
+      const key = verdictKey(citation);
+      counts.set(key, counts.get(key) + 1);
+    }
+    const options = [["all", "All citations", citations.length],
+      ...[...verdictLabels]
+        .filter(([key]) => key !== "other" || counts.get(key))
+        .map(([key, label]) => [key, label, counts.get(key)])];
+    for (const [key, label, count] of options) {
+      const button = add(filters, "button", "", "juneau-verdict-filter");
       button.type = "button";
-      button.setAttribute("aria-current", String(citation === selected));
-      add(button, "strong", `[${citation.number}] · p. ${citation.page}`);
-      add(button, "span", citation.status, "juneau-verdict");
-      add(button, "span", citation.reference, "juneau-reference");
+      button.dataset.verdict = key;
+      button.disabled = count === 0;
+      button.setAttribute("aria-pressed", String(verdictFilter === key));
+      add(button, "strong", count.toLocaleString());
+      add(button, "span", label);
       button.addEventListener("click", () => {
-        selected = citation;
-        for (const item of list.querySelectorAll("button")) {
-          item.setAttribute("aria-current", String(item === button));
+        verdictFilter = key;
+        for (const item of filters.querySelectorAll("button")) {
+          item.setAttribute("aria-pressed", String(item === button));
         }
-        drawDetail();
+        drawList(true);
       });
     }
-    if (!list.childElementCount) add(list, "p", "No matching citations.");
+  }
+
+  function addCitationRow(group, citation) {
+    const button = add(group, "button", "", "juneau-citation-row");
+    button.type = "button";
+    button.setAttribute("aria-current", String(citation === selected));
+    add(button, "strong", `[${citation.number}] · p. ${citation.page}`);
+    const label = verdictLabels.get(verdictKey(citation));
+    const badge = add(button, "span", verdictKey(citation) === "other" ? citation.status : label, "juneau-verdict");
+    badge.dataset.verdict = verdictKey(citation);
+    add(button, "span", citation.reference, "juneau-reference");
+    button.addEventListener("click", () => {
+      selected = citation;
+      for (const item of list.querySelectorAll("button")) {
+        item.setAttribute("aria-current", String(item === button));
+      }
+      drawDetail();
+    });
+  }
+
+  function drawList(selectMatch = false) {
+    list.replaceChildren();
+    const term = search.value.trim().toLocaleLowerCase();
+    const groups = new Map(verdictOrder.map((key) => [key, []]));
+    for (const citation of citations) {
+      const key = verdictKey(citation);
+      if (verdictFilter !== "all" && key !== verdictFilter) continue;
+      const index = `[${citation.number}] ${citation.reference} ${citation.context} ${citation.status}`;
+      if (index.toLocaleLowerCase().includes(term)) groups.get(key).push(citation);
+    }
+    const matches = [...groups.values()].flat();
+    if (selectMatch && !matches.includes(selected)) {
+      selected = matches[0];
+      drawDetail();
+    }
+    resultCount.textContent = `${matches.length} of ${citations.length} citations shown`;
+    for (const [key, rows] of groups) {
+      if (!rows.length) continue;
+      const group = add(list, "section", "", "juneau-citation-group");
+      if (verdictFilter === "all") {
+        add(group, "h5", `${verdictLabels.get(key)} · ${rows.length}`, "juneau-citation-group-heading");
+      }
+      for (const citation of rows) addCitationRow(group, citation);
+    }
+    if (!matches.length) add(list, "p", "No matching citations.");
   }
 
   function clearReport() {
@@ -470,6 +544,9 @@
     drafts.clear();
     citations = [];
     selected = undefined;
+    verdictFilter = "all";
+    filters.replaceChildren();
+    resultCount.textContent = "";
     search.value = "";
     list.replaceChildren();
     detail.replaceChildren();
@@ -489,7 +566,7 @@
       void loadLatestAudit();
     }
   });
-  search.addEventListener("input", drawList);
+  search.addEventListener("input", () => drawList());
 
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files[0];

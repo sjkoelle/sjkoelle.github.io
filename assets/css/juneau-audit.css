@@ -75,3 +75,32 @@
 .juneau-compose label { font-weight: 650; }
 .juneau-compose textarea { box-sizing: border-box; width: 100%; min-height: 5rem; resize: vertical; padding: .6rem; font: inherit; color: inherit; }
 .juneau-chat-status { margin: 0; color: #4c6259; font-size: .9rem; }
+
+.juneau-verdict-summary { grid-column: 1 / -1; min-width: 0; }
+.juneau-verdict-summary h4 { margin: 0 0 8px; font-size: 1.1rem; }
+.juneau-verdict-filters { display: flex; flex-wrap: wrap; gap: 7px; }
+.juneau-verdict-filter {
+  display: flex; align-items: center; gap: 7px; padding: 7px 10px;
+  border: 1px solid var(--verdict-border, #aebeb6); border-radius: 8px;
+  background: var(--verdict-bg, #f2f6f4); color: var(--verdict-fg, #263a31);
+  font: inherit; line-height: 1.25; cursor: pointer;
+}
+.juneau-verdict-filter strong { font-variant-numeric: tabular-nums; }
+.juneau-verdict-filter:hover:not(:disabled) { border-color: currentColor; }
+.juneau-verdict-filter[aria-pressed=true] { box-shadow: inset 0 0 0 1px currentColor; }
+.juneau-verdict-filter:disabled { opacity: .65; cursor: default; }
+.juneau-workspace [data-verdict="supported"] { --verdict-fg: #236141; --verdict-bg: #e8f4eb; --verdict-border: #abcbb5; }
+.juneau-workspace [data-verdict="partly supported"] { --verdict-fg: #784d12; --verdict-bg: #fff3d9; --verdict-border: #dec395; }
+.juneau-workspace [data-verdict="unsupported"] { --verdict-fg: #922d2d; --verdict-bg: #faeaea; --verdict-border: #dfb0b0; }
+.juneau-workspace [data-verdict="uncertain"] { --verdict-fg: #65437e; --verdict-bg: #f2ebf8; --verdict-border: #cbb5dc; }
+.juneau-workspace [data-verdict="source unavailable"] { --verdict-fg: #365573; --verdict-bg: #eaf1f8; --verdict-border: #aac0d5; }
+.juneau-workspace [data-verdict="pending"] { --verdict-fg: #4d5e56; --verdict-bg: #eef2ef; --verdict-border: #bdc9c1; }
+.juneau-citations .juneau-verdict {
+  align-self: center; padding: 2px 6px; border-radius: 4px;
+  color: var(--verdict-fg, #263a31); background: var(--verdict-bg, #edf3ef);
+}
+.juneau-citations .juneau-citation-group-heading {
+  margin: 8px 0 1px; padding: 3px 8px; color: #4c6259;
+  font-size: .82rem; font-weight: 650;
+}
+.juneau-result-count { margin: 7px 0 0; color: #4c6259; font-size: .84rem; }

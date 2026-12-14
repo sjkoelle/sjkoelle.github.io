@@ -6,7 +6,7 @@
   <title>Log in | Samson Koelle</title>
   <link rel="stylesheet" href="/assets/css/all.css" />
   <link rel="stylesheet" href="/assets/css/dashboard.css" />
-  <link rel="stylesheet" href="/assets/css/juneau-audit.css?v=chat-1" />
+  <link rel="stylesheet" href="/assets/css/juneau-audit.css?v=verdict-1" />
   <meta name="dashboard-google-client-id" content="853231252931-8vej9edr2agv7o3i63lc0nnp97r43qd5.apps.googleusercontent.com" />
   <meta name="dashboard-session-url" content="https://8soh4k9te0.execute-api.us-west-2.amazonaws.com/session" />
   <script src="/assets/js/dashboard.js?v=online-1" defer></script>
@@ -16,7 +16,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
   <script src="/assets/js/juneau-format.js?v=chat-1" defer></script>
-  <script src="/assets/js/juneau-audit.js?v=chat-1" defer></script>
+  <script src="/assets/js/juneau-audit.js?v=verdict-1" defer></script>
 </head>
 <body>
   <div class="site-container">
@@ -76,9 +76,14 @@
             <p class="juneau-source">This estimate covers recorded model calls. Online reports include both the frontline and document agents. AWS charges are unavailable here.</p>
           </section>
           <div id="juneau-report" class="juneau-report" hidden>
+            <section class="juneau-verdict-summary" aria-labelledby="juneau-verdict-heading">
+              <h4 id="juneau-verdict-heading">Citation verdicts</h4>
+              <div id="juneau-verdict-filters" class="juneau-verdict-filters" aria-label="Filter by verdict"></div>
+            </section>
             <section class="juneau-list" aria-label="Citation occurrences">
               <label for="juneau-search">Find a citation</label>
               <input type="search" id="juneau-search" placeholder="Citation, reference, or verdict" />
+              <p id="juneau-result-count" class="juneau-result-count" role="status"></p>
               <div id="juneau-citations" class="juneau-citations"></div>
             </section>
             <article id="juneau-detail" class="juneau-detail" aria-label="Selected citation" aria-live="polite"></article>
