@@ -63,3 +63,15 @@
 .juneau-saved-review { margin: 20px 0; font-size: .95rem; }
 .juneau-saved-review summary { cursor: pointer; }
 @media (max-width: 600px) { .juneau-uploads { grid-template-columns: minmax(0, 1fr); } }
+
+.juneau-rich { line-height: 1.6; overflow-wrap: anywhere; }
+.juneau-detail .juneau-rich p { margin: 0 0 .7rem; white-space: normal; }
+.juneau-rich pre, .juneau-rich .katex-display { overflow-x: auto; }
+.juneau-rich pre { padding: .65rem; background: #e8efe9; border-radius: 5px; }
+.juneau-detail blockquote.juneau-quote { color: #233c34; font: 1rem/1.65 Georgia, serif; white-space: pre-wrap; }
+.juneau-user-message { padding: .7rem .85rem; margin-bottom: .9rem; background: #eaf3ed; border-radius: 8px; }
+.juneau-chat-replies h6, .juneau-turn h6 { margin: .55rem 0 .35rem; }
+.juneau-compose { margin-top: 1.15rem; padding-top: .9rem; border-top: 1px solid #d1ddd5; display: grid; gap: .5rem; justify-items: start; }
+.juneau-compose label { font-weight: 650; }
+.juneau-compose textarea { box-sizing: border-box; width: 100%; min-height: 5rem; resize: vertical; padding: .6rem; font: inherit; color: inherit; }
+.juneau-chat-status { margin: 0; color: #4c6259; font-size: .9rem; }
