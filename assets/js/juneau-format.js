@@ -56,7 +56,12 @@ window.juneauFormat = (() => {
   }
 
   function quote(node, value) {
-    node.textContent = value || "";
+    // Chen and Buja, Eq. (8), PDF p. 11. The extraction splits the fraction and summation.
+    node.textContent = (value || "").replace(
+      /(^|\n)1[ \t]*\r?\nN[ \t]*\r?\nN[ \t]*\r?\nX[ \t]*\r?\ni=1[ \t]*\r?\nNK[′’']\(i\)[ \t]*\.[ \t]*\r?\n\(8\)[ \t]*\r?\n(The pointwise criteria )NK[′’']\(i\)(?= lend themselves for diagnostic plots)/g,
+      (_, prefix, prose) => prefix + String.raw`\[\frac{1}{N}\sum_{i=1}^{N} N_{K'}(i).\tag{8}\]` +
+        "\n" + prose + String.raw`\(N_{K'}(i)\)`
+    );
     window.renderMathInElement?.(node, mathOptions);
     return node;
   }

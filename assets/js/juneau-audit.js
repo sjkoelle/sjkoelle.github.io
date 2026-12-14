@@ -318,13 +318,11 @@
         const actions = add(card, "div");
         const view = add(actions, "a", audit.state === "succeeded" ? "Open audit" :
           audit.state === "running" ? "View progress" : "Check status");
-        const url = new URL(window.location.href);
-        url.searchParams.set("audit", audit.id);
-        view.href = url.href;
+        view.href = auditUrl(audit.id).href;
         view.addEventListener("click", (event) => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          window.history.replaceState(null, "", url.href);
+          window.history.replaceState(null, "", view.href);
           void openAudit(audit.id, audit.manuscript);
         });
         if (audit.sourceBundleId && audit.state !== "running") {
@@ -338,23 +336,25 @@
     }
   }
 
-  async function openPaper(paper) {
+  async function openPaper(paper, page, progress = libraryStatus) {
     const tab = window.open("about:blank", "_blank");
     if (tab) tab.opener = null;
     try {
       const { url } = await requestOnline("/papers/" + paper.sha256);
+      const target = new URL(url);
+      if (Number.isSafeInteger(page) && page > 0) target.hash = "page=" + page;
       if (tab) {
-        tab.location.replace(url);
+        tab.location.replace(target.href);
       } else {
-        libraryStatus.textContent = "";
-        const link = add(libraryStatus, "a", "Open " + paper.title);
-        link.href = url;
+        progress.textContent = "";
+        const link = add(progress, "a", page ? "Open PDF page " + page : "Open " + paper.title);
+        link.href = target.href;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
       }
     } catch (error) {
       if (tab) tab.close();
-      libraryStatus.textContent = error.message;
+      progress.textContent = error.message;
     }
   }
 
@@ -434,9 +434,7 @@
       }
       await requestOnline("/reviews/" + jobId, { method: "POST" });
       if (version !== runVersion) return;
-      const url = new URL(window.location.href);
-      url.searchParams.set("audit", jobId);
-      window.history.replaceState(null, "", url.href);
+      window.history.replaceState(null, "", auditUrl(jobId).href);
       selectedAudit = jobId;
       selectRerun();
       runForm.reset();
@@ -482,7 +480,24 @@
       quote.open = true;
       add(quote, "summary", span.location || `Source PDF · p. ${pages}`);
       sourceQuote(quote, span.text);
+      const page = Number(span.first_page);
+      const hash = selected?.source_sha256;
+      if (onlineJobId && /^[a-f0-9]{64}$/.test(hash) && Number.isSafeInteger(page) && page > 0) {
+        const button = add(quote, "button", "View original PDF · p. " + page);
+        button.type = "button";
+        const progress = add(quote, "div", "", "juneau-source");
+        progress.setAttribute("role", "status");
+        button.addEventListener("click", () => void openPaper({ sha256: hash }, page, progress));
+      }
     }
+  }
+
+  function auditUrl(job, citation) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("audit", job);
+    if (citation) url.searchParams.set("citation", citation);
+    else url.searchParams.delete("citation");
+    return url;
   }
 
   function chatPath(job, id) {
@@ -493,8 +508,13 @@
     if (job !== onlineJobId) return;
     const messages = threads.get(citation) || [];
     const position = messages.findIndex((item) => item.id === message.id);
-    if (position >= 0) messages.splice(position, 1, message);
-    else messages.push(message);
+    if (position >= 0) {
+      const existing = messages[position];
+      if (["answered", "failed"].includes(existing.state) && !["answered", "failed"].includes(message.state)) return;
+      messages.splice(position, 1, message);
+    } else {
+      messages.push(message);
+    }
     threads.set(citation, messages);
     if (selected?.id === citation) drawChatReplies();
   }
@@ -519,23 +539,32 @@
           add(thread, "p", `Follow-up model cost · ${currency.format(cost)}`, "juneau-source");
         }
       } else {
-        add(thread, "p", message.state === "pending" ? "Reading the cited PDF…" : message.error, "juneau-source");
+        const label = message.state === "sending" ? "Sending…" :
+          message.state === "pending" ? "Reading the cited PDF…" : message.error;
+        add(thread, "p", label, "juneau-source");
       }
     }
     const form = detail.querySelector(".juneau-compose");
-    if (form) form.querySelector("button").disabled = messages.some((message) => message.state === "pending");
+    if (form) form.querySelector("button").disabled = messages.some(
+      (message) => ["sending", "pending"].includes(message.state)
+    );
   }
 
   function watchChat(job, citation, messageId) {
     if (watchers.has(messageId)) return;
     const watcher = (async () => {
-      for (let attempt = 0; attempt < 50 && job === onlineJobId; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+      for (let attempt = 0; attempt < 104 && job === onlineJobId; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 6000));
         if (job !== onlineJobId) return;
-        const message = await requestOnline(chatPath(job, citation) + `?message=${messageId}`);
-        updateChat(job, citation, message);
-        if (message.state !== "pending") return;
+        try {
+          const message = await requestOnline(chatPath(job, citation) + `?message=${messageId}`);
+          updateChat(job, citation, message);
+          if (message.state !== "pending") return;
+        } catch (error) {
+          if (error.status && error.status !== 429 && error.status < 500) throw error;
+        }
       }
+      if (job === onlineJobId) void loadChat(job, citation);
     })();
     watchers.set(messageId, watcher);
     watcher.catch((error) => {
@@ -555,7 +584,9 @@
       const merged = new Map(messages.map((message) => [message.id, message]));
       for (const message of threads.get(id) || []) {
         const older = merged.get(message.id);
-        if (!older || (older.state === "pending" && message.state !== "pending")) merged.set(message.id, message);
+        if (!older || (older.state === "pending" && ["answered", "failed"].includes(message.state))) {
+          merged.set(message.id, message);
+        }
       }
       threads.set(id, [...merged.values()]);
       if (selected?.id === id) drawChatReplies();
@@ -594,22 +625,25 @@
       event.preventDefault();
       const question = input.value.trim();
       if (!question || !credential || button.disabled) return;
-      button.disabled = true;
-      notice.textContent = "Sending…";
+      const earlier = threads.get(citation.id)?.find(
+        (message) => message.state === "send_failed" && message.question === question
+      );
+      const id = earlier?.id ?? crypto.randomUUID().replaceAll("-", "");
+      const submitted = { id, question, state: "sending" };
+      notice.textContent = "";
+      updateChat(job, citation.id, submitted);
       try {
-        const id = crypto.randomUUID().replaceAll("-", "");
         const message = await requestOnline(chatPath(job, citation.id), {
           method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, question}),
         });
         if (job !== onlineJobId) return;
-        input.value = "";
-        drafts.delete(citation.id);
-        notice.textContent = "";
+        if (drafts.get(citation.id)?.trim() === question) drafts.delete(citation.id);
+        const liveInput = selected?.id === citation.id && detail.querySelector("#juneau-follow-up");
+        if (liveInput && liveInput.value.trim() === question) liveInput.value = "";
         updateChat(job, citation.id, message);
         if (message.state === "pending") watchChat(job, citation.id, message.id);
       } catch (error) {
-        notice.textContent = error.message;
-        button.disabled = false;
+        updateChat(job, citation.id, { ...submitted, state: "send_failed", error: error.message });
       }
     });
     drawChatReplies();
@@ -622,7 +656,9 @@
       drafts.clear();
     }
     onlineJobId = jobId;
-    const selectedId = selected?.id;
+    const url = new URL(window.location.href);
+    const selectedId = jobId && url.searchParams.get("audit") === jobId ?
+      url.searchParams.get("citation") || selected?.id : selected?.id;
     citations = report.citations;
     const firstVerdict = verdictOrder.find((key) => citations.some((citation) => verdictKey(citation) === key));
     selected = citations.find((citation) => citation.id === selectedId) ||
@@ -746,6 +782,7 @@
     add(button, "span", citation.reference, "juneau-reference");
     button.addEventListener("click", () => {
       selected = citation;
+      if (onlineJobId) window.history.replaceState(null, "", auditUrl(onlineJobId, citation.id).href);
       for (const item of list.querySelectorAll("button")) {
         item.setAttribute("aria-current", String(item === button));
       }
