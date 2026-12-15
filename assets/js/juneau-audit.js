@@ -12,6 +12,7 @@
   let citations = [];
   let readySources = {};
   const citationPulls = new Set();
+  const citationAnalyses = new Set();
   let selected;
   let importVersion = 0;
 
@@ -287,6 +288,14 @@
       const response = await fetch(reportUrl, { cache: "no-store", credentials: "omit" });
       if (!response.ok) throw new Error("The saved audit could not be loaded.");
       const report = await response.json();
+      const updates = await Promise.allSettled((review.analysisUrls || []).map(async (url) => {
+        const response = await fetch(url, { cache: "no-store", credentials: "omit" });
+        if (!response.ok) throw new Error("Could not load the citation analysis.");
+        return response.json();
+      }));
+      const analyzed = new Map(updates.filter((result) => result.status === "fulfilled")
+        .map(({value}) => [value.id, value]));
+      report.citations = report.citations.map((citation) => analyzed.get(citation.id) ?? citation);
       if (current !== viewVersion) return;
       const title = name || report.manuscript || "Saved audit";
       displayReport(report, title, id, review.readySources);
@@ -887,15 +896,7 @@
     drawList();
     drawDetail();
     drawCosts();
-    const cache = report.cache;
-    cacheSummary.hidden = !cache;
-    if (cache) {
-      const readings = cache.requests ?
-        cache.hits + " of " + cache.requests + " metered document-agent calls used cached input · " +
-        cache.cachedInputTokens.toLocaleString() + " tokens read · " + cache.cacheWriteTokens.toLocaleString() + " tokens written." :
-        "No document-agent cache measurements recorded.";
-      cacheSummary.textContent = readings + " Configured cache window " + cache.ttlMinutes + " min.";
-    }
+    renderCacheSummary(report.cache);
     reportPanel.hidden = false;
   }
 
@@ -911,6 +912,70 @@
     return report;
   }
 
+  function renderCacheSummary(fallback) {
+    const metrics = citations.flatMap((row) => row.model_usage || [])
+      .filter((call) => call.model === "gpt-6-luna" && call.usage?.input_tokens_details);
+    const reads = metrics.map((call) => call.usage.input_tokens_details.cached_tokens || 0);
+    cacheSummary.hidden = !metrics.length && !fallback;
+    if (!metrics.length && fallback) {
+      cacheSummary.textContent = fallback.requests ?
+        fallback.hits + " of " + fallback.requests + " metered document-agent calls used cached input · " +
+        fallback.cachedInputTokens.toLocaleString() + " tokens read · " + fallback.cacheWriteTokens.toLocaleString() +
+        " tokens written. Configured cache window " + fallback.ttlMinutes + " min." :
+        "No document-agent cache measurements recorded.";
+    } else if (metrics.length) {
+      const read = reads.reduce((sum, count) => sum + count, 0);
+      const written = metrics.reduce((sum, call) => sum + (call.usage.input_tokens_details.cache_write_tokens || 0), 0);
+      cacheSummary.textContent = reads.filter(Boolean).length + " of " + metrics.length +
+        " metered document-agent calls used cached input · " + read.toLocaleString() +
+        " tokens read · " + written.toLocaleString() + " tokens written. Configured cache window 30 min.";
+    }
+  }
+
+  async function analyzeCitation(citation, job, button, notice) {
+    const key = job + "/" + citation.id;
+    if (citationAnalyses.has(key)) return;
+    citationAnalyses.add(key);
+    button.disabled = true;
+    notice.textContent = "Analyzing this citation…";
+    const current = () => onlineJobId === job && !!credential;
+    const path = "/reviews/" + job + "/citations/" + encodeURIComponent(citation.id) + "/analyze";
+    try {
+      const result = await waitForPaperPull(path, true, current, () => {
+        notice.textContent = "The frontline reviewer and document agent are checking this citation…";
+      });
+      if (!result) return;
+      if (result.state === "succeeded" && result.citation) {
+        const updated = result.citation;
+        citations = citations.map((row) => row.id === citation.id ? updated : row);
+        if (selected?.id === citation.id) {
+          selected = updated;
+          if (verdictFilter === "not analyzed") verdictFilter = verdictKey(updated);
+        }
+        const dialogues = citations.filter((row) => row.conversation.length).length;
+        const name = status.textContent.split(" · ")[0];
+        status.textContent = name + " · " + citations.length + " citations · " + dialogues + " with conversations";
+        drawVerdictFilters();
+        drawList();
+        if (selected?.id === updated.id) drawDetail();
+        renderCacheSummary();
+        drawCosts();
+      } else {
+        notice.textContent = result.error || "The citation analysis stopped. Try again.";
+      }
+    } catch (error) {
+      notice.textContent = error.message;
+    } finally {
+      citationAnalyses.delete(key);
+      button.disabled = false;
+      if (current() && selected?.id === citation.id && verdictKey(selected) === "not analyzed" && !button.isConnected) {
+        drawDetail();
+        const message = detail.querySelector(".juneau-citation-actions p");
+        if (message) message.textContent = notice.textContent;
+      }
+    }
+  }
+
   function drawCitationPaperActions(citation) {
     const job = onlineJobId;
     const paper = readySources[citation.id];
@@ -920,6 +985,16 @@
     const button = add(actions, "button", paper ? "Open source PDF" : "Pull paper");
     button.type = "button";
     if (paper) {
+      const run = add(actions, "button", "Analyze citation");
+      run.type = "button";
+      const key = job + "/" + citation.id;
+      run.disabled = citationAnalyses.has(key);
+      run.addEventListener("click", () => void analyzeCitation(citation, job, run, notice));
+      if (paper.lookup?.tool === "web_search") {
+        const cost = paper.lookup.estimatedUsd;
+        notice.textContent = (paper.lookup.engine === "codex" ? "Found by Codex live search" : "Found by web search") +
+          (cost != null ? " · " + currency.format(Number(cost)) + " estimated" : "") + ".";
+      }
       button.addEventListener("click", () => void openPaper(paper, undefined, notice));
       return;
     }
@@ -943,7 +1018,11 @@
         } else {
           notice.textContent = result.papers?.length ?
             "Found more than one possible edition. Check the Paper library." :
-            "Juneau couldn’t verify a public PDF from the links in this reference.";
+            (result.lookup?.tool === "web_search" ? "Web search found no PDF Juneau could verify." :
+              "Juneau couldn’t verify a public PDF for this reference.");
+          if (result.lookup?.estimatedUsd != null) {
+            notice.textContent += " Search cost " + currency.format(Number(result.lookup.estimatedUsd)) + ".";
+          }
         }
       } catch (error) {
         notice.textContent = error.message;
@@ -1101,6 +1180,7 @@
     citations = [];
     readySources = {};
     citationPulls.clear();
+    citationAnalyses.clear();
     selected = undefined;
     verdictFilter = "all";
     filters.replaceChildren();
