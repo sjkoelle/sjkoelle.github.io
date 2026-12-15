@@ -185,3 +185,43 @@
 .juneau-tool-trace[open] > summary {
   margin-bottom: 0.5rem;
 }
+
+.juneau-turn > summary {
+  cursor: pointer;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.juneau-turn > summary::marker { color: #46675c; }
+.juneau-turn > summary > strong { margin-right: .55rem; }
+.juneau-turn > summary > span {
+  display: inline-block;
+  max-width: min(76%, 70ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.juneau-turn[open] > summary { margin-bottom: .7rem; }
+.juneau-turn[open] > summary > span { display: none; }
+
+.juneau-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-bottom: 1.15rem;
+  border-bottom: 1px solid #c7dbd0;
+  padding-bottom: .5rem;
+}
+.juneau-tabs [aria-selected="true"] {
+  color: #fff;
+  background-color: #224e40;
+}
+#juneau-library .juneau-collection-list { max-height: none; }
+
+.juneau-pull-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: .8rem 0;
+}

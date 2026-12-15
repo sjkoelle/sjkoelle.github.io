@@ -19,7 +19,7 @@
     function draw() {
       const terms = input.value.toLowerCase().trim().split(/\s+/);
       const matches = papers.filter(paper => {
-        const haystack = [paper.title, ...paper.authors, paper.doi, paper.year, paper.venue].join(" ").toLowerCase();
+        const haystack = [paper.title, ...paper.authors, paper.doi, paper.identifier, paper.year, paper.venue].join(" ").toLowerCase();
         return terms.every(term => haystack.includes(term));
       });
       results.replaceChildren();
@@ -29,7 +29,8 @@
         const card = add(results, "article");
         add(card, "h3", paper.title);
         add(card, "p", paper.authors.join(", ") + " · " + paper.venue + " · " + paper.year);
-        add(card, "a", "DOI " + paper.doi).href = "https://doi.org/" + paper.doi;
+        if (paper.doi) add(card, "a", "DOI " + paper.doi).href = "https://doi.org/" + paper.doi;
+        if (paper.publication) add(card, "a", paper.identifier || "Publication").href = paper.publication;
         const copies = add(card, "ul");
         for (const version of paper.versions) {
           const item = add(copies, "li");

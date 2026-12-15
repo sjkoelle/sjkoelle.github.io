@@ -23,6 +23,31 @@
           "pages": 35
         }
       ]
+    },
+    {
+      "title": "Selecting the independent coordinates of manifolds with large aspect ratios",
+      "authors": [
+        "Yu-Chia Chen",
+        "Marina Meilă"
+      ],
+      "year": 2019,
+      "venue": "NeurIPS",
+      "identifier": "arXiv:1907.01651",
+      "publication": "https://proceedings.neurips.cc/paper/2019/hash/6a10bbd480e4c5573d8f3af73ae0454b-Abstract.html",
+      "versions": [
+        {
+          "edition": "NeurIPS proceedings PDF",
+          "url": "https://proceedings.neurips.cc/paper_files/paper/2019/file/6a10bbd480e4c5573d8f3af73ae0454b-Paper.pdf",
+          "sha256": "8fdcd7fa01b0680983de71e0814edc231f40e071466b00ace0853e422c19de04",
+          "pages": 10
+        },
+        {
+          "edition": "arXiv preprint",
+          "url": "https://arxiv.org/pdf/1907.01651",
+          "sha256": "88749b11cf29f15e618f9cafe1e3f67a107bdd1cc16ea4802a708fb553e578c4",
+          "pages": 25
+        }
+      ]
     }
   ]
 }

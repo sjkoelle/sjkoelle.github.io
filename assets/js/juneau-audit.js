@@ -142,14 +142,18 @@
   });
 
   async function requestOnline(path, options = {}) {
+    const headers = { ...options.headers };
+    if (typeof credential === "string") headers.Authorization = `Bearer ${credential}`;
     const response = await fetch(api + path, {
-      ...options, headers: { ...options.headers, Authorization: `Bearer ${credential}` },
-      cache: "no-store", credentials: "omit", redirect: "error",
+      ...options, headers, cache: "no-store", credentials: "include", redirect: "error",
     });
     const data = await response.json();
     if (!response.ok) {
       const error = new Error(data.error || "Juneau couldn’t complete this request.");
       error.status = response.status;
+      if (response.status === 403 && data.error === "Sign in as the dashboard owner." && credential) {
+        window.dispatchEvent(new Event("juneau:session-expired"));
+      }
       throw error;
     }
     return data;
@@ -161,6 +165,12 @@
   const libraryPanel = document.getElementById("juneau-library");
   const libraryList = document.getElementById("juneau-library-list");
   const libraryStatus = document.getElementById("juneau-library-status");
+  const pullForm = document.getElementById("juneau-pull-form");
+  const pullAudit = document.getElementById("juneau-pull-audit");
+  const pullButton = document.getElementById("juneau-pull-button");
+  const pullStatus = document.getElementById("juneau-pull-status");
+  let pullVersion = 0;
+  let pullBusy = false;
   const paperSearch = document.getElementById("juneau-paper-search");
   const manuscriptInput = document.getElementById("juneau-manuscript");
   const sourcesInput = document.getElementById("juneau-sources");
@@ -248,7 +258,7 @@
           trackedAudit = undefined;
           submit.disabled = !credential || uploading;
           if (history.open) void loadHistory();
-          if (libraryPanel.open) void loadLibrary();
+          if (!libraryPanel.hidden) void loadLibrary();
         }
       }
     })();
@@ -298,6 +308,15 @@
     try {
       const { audits } = await historyRequest.promise;
       if (session !== credential) return;
+      const completed = audits.filter((audit) => audit.state === "succeeded");
+      const currentPull = pullAudit.value || new URL(window.location.href).searchParams.get("audit");
+      pullAudit.replaceChildren();
+      if (!completed.length) add(pullAudit, "option", "No completed audits").value = "";
+      for (const audit of completed) {
+        add(pullAudit, "option", audit.manuscript + " · " + auditDate.format(audit.created * 1000)).value = audit.id;
+      }
+      if (completed.some((audit) => audit.id === currentPull)) pullAudit.value = currentPull;
+      pullButton.disabled = pullBusy || !completed.length;
       const active = audits.find((audit) => ["running", "pending_redrive"].includes(audit.state));
       if (active) {
         showWorkspace();
@@ -368,7 +387,7 @@
       const card = add(libraryList, "li");
       const meta = add(card, "article");
       add(meta, "strong", paper.title);
-      add(meta, "div", paper.manuscript ? "Manuscript" : "Cited source", "juneau-source");
+      add(meta, "div", paper.manuscript ? "Manuscript" : paper.cataloged ? "Verified public source" : "Cited source", "juneau-source");
       const button = add(card, "button", "Open PDF");
       button.type = "button";
       button.addEventListener("click", () => void openPaper(paper));
@@ -389,7 +408,78 @@
   }
 
   history.addEventListener("toggle", () => { if (history.open) void loadHistory(); });
-  libraryPanel.addEventListener("toggle", () => { if (libraryPanel.open) void loadLibrary(); });
+  async function checkPaperPull(start = false) {
+    const id = pullAudit.value;
+    if (!credential || !id) return;
+    const current = ++pullVersion;
+    const path = "/reviews/" + id + "/pull";
+    pullBusy = true;
+    pullButton.disabled = true;
+    try {
+      let result = await requestOnline(path, start ? {method: "POST"} : {});
+      while (current === pullVersion && result.state === "running") {
+        pullStatus.textContent = "Checking public PDF links and adding verified papers…";
+        await new Promise((resolve) => setTimeout(resolve, 6500));
+        if (current !== pullVersion) return;
+        result = await requestOnline(path);
+      }
+      if (current !== pullVersion) return;
+      if (result.state === "succeeded") {
+        const {added, reused, unresolved, remaining} = result.summary;
+        pullStatus.textContent = added + " added · " + reused + " already saved · " +
+          unresolved + " unresolved." + (remaining ? " Pull again to check " + remaining + " more links." : "") +
+          ((added || reused) ? " Rerun the audit to use the verified PDFs." : "");
+        await loadLibrary();
+      } else if (result.state === "failed") {
+        pullStatus.textContent = "The paper pull stopped. Try again.";
+      } else {
+        pullStatus.textContent = "";
+      }
+    } catch (error) {
+      if (current === pullVersion) pullStatus.textContent = error.message;
+    } finally {
+      if (current === pullVersion) {
+        pullBusy = false;
+        pullButton.disabled = !credential || !pullAudit.value;
+      }
+    }
+  }
+
+  pullForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!pullBusy) void checkPaperPull(true);
+  });
+  pullAudit.addEventListener("change", () => void checkPaperPull());
+
+  const auditsTab = document.getElementById("juneau-audits-tab");
+  const libraryTab = document.getElementById("juneau-library-tab");
+  const auditsPanel = document.getElementById("juneau-audits-panel");
+
+  function activateTab(tab) {
+    const librarySelected = tab === libraryTab;
+    auditsPanel.hidden = librarySelected;
+    libraryPanel.hidden = !librarySelected;
+    for (const button of [auditsTab, libraryTab]) {
+      button.setAttribute("aria-selected", String(button === tab));
+      button.tabIndex = button === tab ? 0 : -1;
+    }
+    if (librarySelected) {
+      void loadLibrary();
+      if (!pullBusy) void checkPaperPull();
+    }
+  }
+
+  for (const tab of [auditsTab, libraryTab]) {
+    tab.addEventListener("click", () => activateTab(tab));
+    tab.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? auditsTab : event.key === "End" ? libraryTab :
+        tab === libraryTab ? auditsTab : libraryTab;
+      activateTab(next);
+      next.focus();
+    });
+  }
   paperSearch.addEventListener("input", drawLibrary);
 
   async function uploadFile(credentials, file) {
@@ -460,6 +550,7 @@
   const threads = new Map();
   const watchers = new Map();
   const drafts = new Map();
+  const expandedTurns = new Map();
   const followUpModels = new Map([
     ["gpt-6-luna", "GPT-6 Luna"],
     ["gpt-6.1-terra", "GPT-6.1 Terra"],
@@ -548,13 +639,26 @@
     return tool === "output_segment" ? "Copy PDF text" : "Query the cited-paper agent";
   }
 
+  function conversationTurn(parent, key, label, question, openByDefault) {
+    const turn = add(parent, "details", "", "juneau-turn");
+    turn.open = expandedTurns.get(key) ?? openByDefault;
+    const heading = add(turn, "summary");
+    heading.addEventListener("click", () => expandedTurns.set(key, !turn.open));
+    add(heading, "strong", label);
+    if (question) add(heading, "span", question.replace(/\s+/g, " ").trim());
+    return turn;
+  }
+
   function drawChatReplies() {
     const node = detail.querySelector(".juneau-chat-replies");
     if (!node || !selected) return;
     const messages = threads.get(selected.id) || [];
     node.replaceChildren();
-    for (const message of messages) {
-      const thread = add(node, "section", "", "juneau-turn");
+    for (const [index, message] of messages.entries()) {
+      const labels = {sending: "You · Sending", pending: "You · In progress",
+        failed: "You · Failed", send_failed: "You · Failed"};
+      const thread = conversationTurn(node, selected.id + "/chat/" + message.id,
+        labels[message.state] || "You", message.question, index === messages.length - 1);
       const author = add(thread, "div", "", "juneau-user-message");
       add(author, "h6", "You");
       rich(author, message.question);
@@ -723,6 +827,7 @@
     if (onlineJobId !== jobId) {
       threads.clear();
       drafts.clear();
+      expandedTurns.clear();
     }
     onlineJobId = jobId;
     const url = new URL(window.location.href);
@@ -776,9 +881,10 @@
     rich(detail, [citation.status, citation.rationale].filter(Boolean).join(" · "));
     add(detail, "h5", "Conversation");
     if (!citation.conversation.length) add(detail, "p", "No conversation recorded.");
-    for (const turn of citation.conversation) {
+    for (const [index, turn] of citation.conversation.entries()) {
       if (!turn || typeof turn !== "object") continue;
-      const exchange = add(detail, "section", "", "juneau-turn");
+      const exchange = conversationTurn(detail, citation.id + "/audit/" + index,
+        "Frontline", turn.request, index === citation.conversation.length - 1);
       add(exchange, "h6", "Frontline");
       rich(exchange, turn.request);
       add(exchange, "h6", turn.source ? `Document agent · ${turn.source}` : "Document agent");
@@ -893,6 +999,7 @@
     onlineJobId = undefined;
     threads.clear();
     drafts.clear();
+    expandedTurns.clear();
     citations = [];
     selected = undefined;
     verdictFilter = "all";
@@ -913,7 +1020,7 @@
     workspace.hidden = !workspace.hidden;
     open.setAttribute("aria-expanded", String(!workspace.hidden));
     if (!workspace.hidden) {
-      document.getElementById("juneau-manuscript").focus();
+      if (!auditsPanel.hidden) manuscriptInput.focus();
       history.open = true;
       void loadHistory({ openLatest: true });
     }
@@ -942,17 +1049,22 @@
     }
   });
 
-  document.getElementById("sign-out").addEventListener("click", () => {
+  window.addEventListener("juneau:signed-out", () => {
     importVersion++;
     runVersion++;
     latestRequested = false;
     trackedAudit = undefined;
+    pullVersion++;
+    pullBusy = false;
+    pullButton.disabled = true;
+    pullAudit.replaceChildren();
+    pullStatus.textContent = "";
     selectedAudit = undefined;
     uploading = false;
     viewVersion++;
     credential = undefined;
     history.open = false;
-    libraryPanel.open = false;
+    activateTab(auditsTab);
     historyList.replaceChildren();
     libraryList.replaceChildren();
     paperSearch.value = "";
