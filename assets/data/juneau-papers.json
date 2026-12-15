@@ -1,0 +1,28 @@
+{
+  "papers": [
+    {
+      "title": "Local Multidimensional Scaling for Nonlinear Dimension Reduction, Graph Drawing, and Proximity Analysis",
+      "authors": [
+        "Lisha Chen",
+        "Andreas Buja"
+      ],
+      "year": 2009,
+      "venue": "Journal of the American Statistical Association",
+      "doi": "10.1198/jasa.2009.0111",
+      "versions": [
+        {
+          "edition": "Published version · Wharton",
+          "url": "https://faculty.wharton.upenn.edu/wp-content/uploads/2012/04/Chen_Buja_jasa_2009.pdf",
+          "sha256": "c62a75945762bfbb372fb83578c368be7c4fa33e71d820b4e8802648c75378f1",
+          "pages": 11
+        },
+        {
+          "edition": "Submitted manuscript · Penn repository",
+          "url": "https://repository.upenn.edu/bitstreams/e44086b0-216f-4921-b4f6-630676628d59/download",
+          "sha256": "6188c4d56c685dc287fbbb03f619b84825910a293779ded3343878aa2c6db367",
+          "pages": 35
+        }
+      ]
+    }
+  ]
+}

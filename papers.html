@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Juneau Paper Library</title>
+  <link rel="stylesheet" href="/assets/css/all.css">
+  <script src="/assets/js/juneau-papers.js" defer></script>
+  <style>
+    .papers { max-width: 54rem; margin: 2.5rem auto; padding: 0 1.25rem; line-height: 1.55; }
+    .papers h2 { margin-bottom: .5rem; }
+    .papers input { display: block; width: min(100%, 31rem); padding: .65rem; margin-top: .35rem; font: inherit; }
+    .papers article { padding: 1.15rem 0; border-top: 1px solid #9bacaa; }
+    .papers article h3 { margin: 0 0 .3rem; }
+    .papers article p { margin: 0 0 .6rem; }
+    .papers li + li { margin-top: .6rem; }
+    .papers details { margin: .25rem 0; }
+    .papers summary { cursor: pointer; }
+    .papers code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <div class="site-container">
+    <nav class="top-navigation">
+      <div class="nav-content">
+        <div class="logo"><h1>Samson Koelle</h1></div>
+        <div class="nav-links">
+          <a href="/">About</a>
+          <a href="/projects.html">Projects</a>
+          <a href="/login.html">Log in</a>
+        </div>
+      </div>
+    </nav>
+    <main class="papers">
+      <h2>Juneau Paper Library</h2>
+      <p>Browse public papers and their available versions.</p>
+      <label for="paper-search">Find a paper</label>
+      <input type="search" id="paper-search" placeholder="Title, author, or DOI">
+      <p id="paper-status" role="status">Loading papers…</p>
+      <div id="paper-results"></div>
+    </main>
+  </div>
+</body>
+</html>

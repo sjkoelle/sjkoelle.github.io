@@ -485,7 +485,8 @@
         `${span.first_page}–${span.last_page}`;
       const quote = add(parent, "details", "", "juneau-evidence");
       quote.open = true;
-      add(quote, "summary", span.location || `Source PDF · p. ${pages}`);
+      add(quote, "summary", span.location ? "Copied PDF text · " + span.location :
+        "Copied PDF text · p. " + pages);
       sourceQuote(quote, span.text);
       const page = Number(span.first_page);
       const hash = selected?.source_sha256;
@@ -543,6 +544,10 @@
     return characters.join("");
   }
 
+  function toolLabel(tool) {
+    return tool === "output_segment" ? "Copy PDF text" : "Query the cited-paper agent";
+  }
+
   function drawChatReplies() {
     const node = detail.querySelector(".juneau-chat-replies");
     if (!node || !selected) return;
@@ -554,10 +559,27 @@
       add(author, "h6", "You");
       rich(author, message.question);
       const modelName = followUpModels.get(message.model);
-      add(thread, "h6", modelName ? "Document agent · " + modelName : "Document agent");
+      const responder = message.responder === "frontline" ? "Frontline reviewer" : "Document agent";
+      add(thread, "h6", modelName ? responder + " · " + modelName : responder);
       if (message.state === "answered") {
         rich(thread, message.response?.answer);
         showEvidence(thread, message.response?.evidence);
+        if (message.documentExchange) {
+          const exchange = message.documentExchange;
+          const consultation = add(thread, "details", "", "juneau-tool-trace");
+          consultation.open = true;
+          const name = followUpModels.get(exchange.model);
+          add(consultation, "summary", "Tool trace · " + toolLabel(exchange.tool) + (name ? " · " + name : ""));
+          rich(consultation, exchange.question);
+          if (exchange.response) {
+            if (exchange.response.answer) rich(consultation, exchange.response.answer);
+            showEvidence(consultation, exchange.response.evidence);
+          } else {
+            add(consultation, "p", exchange.error, "juneau-source");
+          }
+        } else if (message.responder === "frontline") {
+          add(thread, "p", "PDF tools · Used the evidence already in this conversation", "juneau-source");
+        }
         if (message.webFindings?.length || message.webError) {
           add(thread, "h6", "Web research");
           for (const finding of message.webFindings || []) rich(thread, citeWebFinding(finding));
@@ -573,8 +595,8 @@
         }
       } else {
         const label = message.state === "sending" ? "Sending…" :
-          message.state === "pending" ? (message.searchWeb ? "Reading the PDF and researching the web…" :
-            "Reading the cited PDF…") : message.error;
+          message.state === "pending" ? (message.responder === "frontline" ?
+            "Frontline reviewer is checking the citation…" : "Reading the cited PDF…") : message.error;
         add(thread, "p", label, "juneau-source");
       }
     }
@@ -636,12 +658,12 @@
   }
 
   function drawComposer(citation) {
-    if (!onlineJobId || citation.source_match?.status !== "matched") return;
+    if (!onlineJobId) return;
     const job = onlineJobId;
     const thread = add(detail, "div", "", "juneau-chat-replies");
     thread.setAttribute("aria-live", "polite");
     const form = add(detail, "form", "", "juneau-compose");
-    const label = add(form, "label", "Ask the cited-paper agent");
+    const label = add(form, "label", "Ask the frontline reviewer");
     label.htmlFor = "juneau-follow-up";
     const input = add(form, "textarea", "");
     input.id = "juneau-follow-up";
@@ -652,7 +674,7 @@
     input.value = drafts.get(citation.id) || "";
     input.addEventListener("input", () => drafts.set(citation.id, input.value));
     const options = add(form, "div", "", "juneau-follow-up-options");
-    const modelLabel = add(options, "label", "Model");
+    const modelLabel = add(options, "label", "Frontline model");
     const modelSelect = add(modelLabel, "select");
     for (const [id, name] of followUpModels) add(modelSelect, "option", name).value = id;
     modelSelect.value = followUpModel;
@@ -676,7 +698,7 @@
       const earlier = threads.get(citation.id)?.find((message) => message.state === "send_failed" &&
         message.question === question && message.model === model && message.searchWeb === searchWeb);
       const id = earlier?.id ?? crypto.randomUUID().replaceAll("-", "");
-      const submitted = { id, question, model, searchWeb, state: "sending" };
+      const submitted = { id, question, model, searchWeb, state: "sending", responder: "frontline" };
       notice.textContent = "";
       updateChat(job, citation.id, submitted);
       try {
@@ -761,6 +783,9 @@
       rich(exchange, turn.request);
       add(exchange, "h6", turn.source ? `Document agent · ${turn.source}` : "Document agent");
       const response = turn.response ?? {};
+      const tool = turn.tool || (response.answer ? "ask_document" :
+        response.evidence?.length ? "output_segment" : undefined);
+      if (tool) add(exchange, "p", "Tool trace · " + toolLabel(tool), "juneau-source");
       if (response.answer) rich(exchange, response.answer);
       if (response.error) add(exchange, "p", response.error, "juneau-source");
       showEvidence(exchange, response.evidence);
