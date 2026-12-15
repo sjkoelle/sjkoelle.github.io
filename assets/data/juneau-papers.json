@@ -22,7 +22,8 @@
           "sha256": "6188c4d56c685dc287fbbb03f619b84825910a293779ded3343878aa2c6db367",
           "pages": 35
         }
-      ]
+      ],
+      "bibtex": "@article{chen2009lmds,\n  author = {Chen, Lisha and Buja, Andreas},\n  title = {Local Multidimensional Scaling for Nonlinear Dimension Reduction, Graph Drawing, and Proximity Analysis},\n  journal = {Journal of the American Statistical Association},\n  volume = {104},\n  number = {485},\n  pages = {209--219},\n  year = {2009},\n  doi = {10.1198/jasa.2009.0111}\n}"
     },
     {
       "title": "Selecting the independent coordinates of manifolds with large aspect ratios",
@@ -47,7 +48,8 @@
           "sha256": "88749b11cf29f15e618f9cafe1e3f67a107bdd1cc16ea4802a708fb553e578c4",
           "pages": 25
         }
-      ]
+      ],
+      "bibtex": "@inproceedings{chen2019independent,\n  author = {Chen, Yu-Chia and Meil{\\u a}, Marina},\n  title = {Selecting the Independent Coordinates of Manifolds with Large Aspect Ratios},\n  booktitle = {Advances in Neural Information Processing Systems},\n  volume = {32},\n  pages = {1086--1095},\n  year = {2019}\n}"
     }
   ]
 }

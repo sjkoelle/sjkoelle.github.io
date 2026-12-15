@@ -10,6 +10,8 @@
   const list = document.getElementById("juneau-citations");
   const detail = document.getElementById("juneau-detail");
   let citations = [];
+  let readySources = {};
+  const citationPulls = new Set();
   let selected;
   let importVersion = 0;
 
@@ -287,7 +289,7 @@
       const report = await response.json();
       if (current !== viewVersion) return;
       const title = name || report.manuscript || "Saved audit";
-      displayReport(report, title, id);
+      displayReport(report, title, id, review.readySources);
       if (progress !== status) progress.textContent = "Opened " + title + ".";
       status.focus();
     } catch (error) {
@@ -377,6 +379,20 @@
     }
   }
 
+  let bibliography;
+  let bibtexByHash = new Map();
+
+  function loadBibtex() {
+    bibliography ??= fetch("/assets/data/juneau-papers.json?v=bibtex-1", {credentials: "omit"})
+      .then((response) => response.ok ? response.json() : {papers: []})
+      .then(({papers}) => {
+        bibtexByHash = new Map(papers.flatMap((paper) => paper.bibtex ?
+          paper.versions.map((version) => [version.sha256, paper.bibtex]) : []));
+      })
+      .catch(() => {});
+    return bibliography;
+  }
+
   function drawLibrary() {
     const query = paperSearch.value.trim().toLowerCase();
     const results = papers.filter((paper) => (paper.title + " " + paper.filename).toLowerCase().includes(query));
@@ -388,6 +404,12 @@
       const meta = add(card, "article");
       add(meta, "strong", paper.title);
       add(meta, "div", paper.manuscript ? "Manuscript" : paper.cataloged ? "Verified public source" : "Cited source", "juneau-source");
+      const bibtex = bibtexByHash.get(paper.sha256);
+      if (bibtex) {
+        const citation = add(meta, "details", "", "juneau-bibtex");
+        add(citation, "summary", "BibTeX");
+        add(add(citation, "pre"), "code", bibtex);
+      }
       const button = add(card, "button", "Open PDF");
       button.type = "button";
       button.addEventListener("click", () => void openPaper(paper));
@@ -398,7 +420,7 @@
     if (!credential) return;
     const session = credential;
     try {
-      const data = await requestOnline("/paper-library");
+      const [data] = await Promise.all([requestOnline("/paper-library"), loadBibtex()]);
       if (session !== credential) return;
       papers = data.papers;
       drawLibrary();
@@ -408,6 +430,30 @@
   }
 
   history.addEventListener("toggle", () => { if (history.open) void loadHistory(); });
+
+  async function waitForPaperPull(path, start, current, pending) {
+    let result = await requestOnline(path, start ? {method: "POST"} : {});
+    while (current() && result.state === "running") {
+      pending();
+      await new Promise((resolve) => setTimeout(resolve, 6500));
+      if (!current()) return;
+      result = await requestOnline(path);
+    }
+    return current() ? result : undefined;
+  }
+
+  function applyReadySources(job, sources) {
+    if (onlineJobId !== job || !sources) return;
+    const selectedWasUnavailable = selected && verdictKey(selected) === "source unavailable";
+    readySources = sources;
+    if (selectedWasUnavailable && verdictFilter === "source unavailable" && readySources[selected.id]) {
+      verdictFilter = "not analyzed";
+    }
+    drawVerdictFilters();
+    drawList();
+    drawDetail();
+  }
+
   async function checkPaperPull(start = false) {
     const id = pullAudit.value;
     if (!credential || !id) return;
@@ -416,19 +462,16 @@
     pullBusy = true;
     pullButton.disabled = true;
     try {
-      let result = await requestOnline(path, start ? {method: "POST"} : {});
-      while (current === pullVersion && result.state === "running") {
+      const result = await waitForPaperPull(path, start, () => current === pullVersion, () => {
         pullStatus.textContent = "Checking public PDF links and adding verified papers…";
-        await new Promise((resolve) => setTimeout(resolve, 6500));
-        if (current !== pullVersion) return;
-        result = await requestOnline(path);
-      }
-      if (current !== pullVersion) return;
+      });
+      if (!result) return;
       if (result.state === "succeeded") {
         const {added, reused, unresolved, remaining} = result.summary;
         pullStatus.textContent = added + " added · " + reused + " already saved · " +
           unresolved + " unresolved." + (remaining ? " Pull again to check " + remaining + " more links." : "") +
           ((added || reused) ? " Rerun the audit to use the verified PDFs." : "");
+        applyReadySources(id, result.readySources);
         await loadLibrary();
       } else if (result.state === "failed") {
         pullStatus.textContent = "The paper pull stopped. Try again.";
@@ -823,13 +866,14 @@
     void loadChat(job, citation.id);
   }
 
-  function displayReport(report, name, jobId) {
+  function displayReport(report, name, jobId, knownSources = {}) {
     if (onlineJobId !== jobId) {
       threads.clear();
       drafts.clear();
       expandedTurns.clear();
     }
     onlineJobId = jobId;
+    readySources = knownSources;
     const url = new URL(window.location.href);
     const selectedId = jobId && url.searchParams.get("audit") === jobId ?
       url.searchParams.get("citation") || selected?.id : selected?.id;
@@ -867,6 +911,55 @@
     return report;
   }
 
+  function drawCitationPaperActions(citation) {
+    const job = onlineJobId;
+    const paper = readySources[citation.id];
+    const actions = add(detail, "div", "", "juneau-citation-actions");
+    const notice = add(actions, "p", "", "juneau-source");
+    notice.setAttribute("role", "status");
+    const button = add(actions, "button", paper ? "Open source PDF" : "Pull paper");
+    button.type = "button";
+    if (paper) {
+      button.addEventListener("click", () => void openPaper(paper, undefined, notice));
+      return;
+    }
+    const key = job + "/" + citation.id;
+    button.disabled = citationPulls.has(key);
+    if (button.disabled) notice.textContent = "Looking for the cited paper…";
+    button.addEventListener("click", async () => {
+      if (citationPulls.has(key)) return;
+      citationPulls.add(key);
+      button.disabled = true;
+      notice.textContent = "Looking for the cited paper…";
+      const path = "/reviews/" + job + "/pull?citation=" + encodeURIComponent(citation.id);
+      try {
+        const result = await waitForPaperPull(path, true, () => job === onlineJobId && !!credential, () => {});
+        if (!result) return;
+        if (result.readySources?.[citation.id]) {
+          applyReadySources(job, result.readySources);
+          if (!libraryPanel.hidden) void loadLibrary();
+        } else if (result.state === "failed") {
+          notice.textContent = "The paper pull stopped. Try again.";
+        } else {
+          notice.textContent = result.papers?.length ?
+            "Found more than one possible edition. Check the Paper library." :
+            "Juneau couldn’t verify a public PDF from the links in this reference.";
+        }
+      } catch (error) {
+        notice.textContent = error.message;
+      } finally {
+        citationPulls.delete(key);
+        button.disabled = false;
+        const visible = job === onlineJobId && selected?.id === citation.id &&
+          detail.querySelector(".juneau-citation-actions");
+        if (visible && !readySources[citation.id] && visible !== actions) {
+          visible.querySelector("button").disabled = false;
+          visible.querySelector("p").textContent = notice.textContent;
+        }
+      }
+    });
+  }
+
   function drawDetail() {
     detail.replaceChildren();
     if (!selected) {
@@ -878,7 +971,10 @@
     add(detail, "p", citation.reference, "juneau-source");
     sourceQuote(detail, citation.context);
     add(detail, "h5", "Verdict");
-    rich(detail, [citation.status, citation.rationale].filter(Boolean).join(" · "));
+    const verdict = verdictKey(citation);
+    rich(detail, verdict === "not analyzed" ? "Not analyzed · Source PDF saved. This citation is ready for review." :
+      [citation.status, citation.rationale].filter(Boolean).join(" · "));
+    if (onlineJobId && ["source unavailable", "not analyzed"].includes(verdict)) drawCitationPaperActions(citation);
     add(detail, "h5", "Conversation");
     if (!citation.conversation.length) add(detail, "p", "No conversation recorded.");
     for (const [index, turn] of citation.conversation.entries()) {
@@ -908,15 +1004,17 @@
     ["unsupported", "Unsupported"],
     ["uncertain", "Uncertain"],
     ["source unavailable", "Source unavailable"],
+    ["not analyzed", "Not analyzed"],
     ["pending", "Pending"],
     ["other", "Other verdicts"],
   ]);
   const verdictOrder = ["unsupported", "partly supported", "uncertain", "source unavailable",
-    "pending", "supported", "other"];
+    "not analyzed", "pending", "supported", "other"];
   let verdictFilter = "all";
 
   function verdictKey(citation) {
     const key = citation.status.trim().toLowerCase();
+    if (key === "source unavailable" && readySources[citation.id]) return "not analyzed";
     return verdictLabels.has(key) ? key : "other";
   }
 
@@ -975,7 +1073,7 @@
     for (const citation of citations) {
       const key = verdictKey(citation);
       if (verdictFilter !== "all" && key !== verdictFilter) continue;
-      const index = `[${citation.number}] ${citation.reference} ${citation.context} ${citation.status}`;
+      const index = `[${citation.number}] ${citation.reference} ${citation.context} ${verdictKey(citation)}`;
       if (index.toLocaleLowerCase().includes(term)) groups.get(key).push(citation);
     }
     const matches = [...groups.values()].flat();
@@ -1001,6 +1099,8 @@
     drafts.clear();
     expandedTurns.clear();
     citations = [];
+    readySources = {};
+    citationPulls.clear();
     selected = undefined;
     verdictFilter = "all";
     filters.replaceChildren();

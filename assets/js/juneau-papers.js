@@ -13,7 +13,7 @@
   }
 
   try {
-    const response = await fetch("/assets/data/juneau-papers.json");
+    const response = await fetch("/assets/data/juneau-papers.json?v=bibtex-1");
     if (!response.ok) throw new Error("The catalog could not be loaded.");
     const { papers } = await response.json();
     function draw() {
@@ -35,9 +35,22 @@
         for (const version of paper.versions) {
           const item = add(copies, "li");
           add(item, "a", version.edition).href = version.url;
-          const fingerprint = add(item, "details");
-          add(fingerprint, "summary", "SHA-256 fingerprint · " + version.pages + " pages");
-          add(fingerprint, "code", version.sha256);
+        }
+        if (paper.bibtex) {
+          const citation = add(card, "details");
+          citation.open = true;
+          add(citation, "summary", "BibTeX");
+          add(add(citation, "pre"), "code", paper.bibtex);
+          const copy = add(citation, "button", "Copy BibTeX");
+          copy.type = "button";
+          copy.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(paper.bibtex);
+              copy.textContent = "Copied";
+            } catch {
+              copy.textContent = "Select the BibTeX to copy";
+            }
+          });
         }
       }
     }

@@ -225,3 +225,24 @@
   gap: .5rem;
   margin: .8rem 0;
 }
+
+.juneau-workspace [data-verdict="not analyzed"] {
+  --verdict-fg: #3b4e74;
+  --verdict-bg: #e8eefc;
+  --verdict-border: #b0bce0;
+}
+.juneau-citation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin-bottom: .75rem;
+}
+.juneau-citation-actions p:empty { display: none; }
+
+.juneau-bibtex { margin-top: .4rem; }
+.juneau-bibtex pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin-bottom: 0;
+}
