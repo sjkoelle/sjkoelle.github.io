@@ -14,7 +14,8 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
   <script src="/assets/js/juneau-format.js?v=pdf-layout-1" defer></script>
-  <script src="/assets/js/juneau-audit.js?v=analyze-1" defer></script>
+  <link rel="stylesheet" href="/assets/css/juneau-ui.css?v=1" />
+  <script src="/assets/js/juneau-audit.js?v=controls-1" defer></script>
   <script src="/assets/js/dashboard.js?v=session-1" defer></script>
 </head>
 <body>
@@ -29,20 +30,20 @@
         </div>
       </div>
     </nav>
-    <main class="dashboard">
+    <main class="dashboard juneau-ui">
       <h2>Project dashboard</h2>
       <p id="login-status" role="status">Google sign-in is awaiting configuration.</p>
       <div id="google-sign-in"></div>
       <noscript>Enable JavaScript to sign in.</noscript>
       <section id="project-tools" aria-label="Project tools" hidden>
-        <button type="button" id="sign-out">Sign out</button>
+        <button type="button" id="sign-out" class="juneau-action">Sign out</button>
         <ul class="dashboard-projects">
           <!--
           <li><strong>Duplex Music</strong><span>Coming soon</span></li>
           <li><strong>Virtual Cells</strong><span>Coming soon</span></li>
           <li><strong>Market Elasticity</strong><span>Coming soon</span></li>
           -->
-          <li><strong>Juneau</strong><button type="button" id="open-juneau" aria-controls="juneau-workspace" aria-expanded="false">Open Juneau</button></li>
+          <li><strong>Juneau</strong><button type="button" id="open-juneau" class="juneau-action juneau-action-primary" aria-controls="juneau-workspace" aria-expanded="false">Open Juneau</button></li>
         </ul>
         <section id="juneau-workspace" class="juneau-workspace" aria-label="Juneau" hidden>
           <div class="juneau-tabs" role="tablist" aria-label="Juneau">
@@ -50,16 +51,22 @@
             <button type="button" id="juneau-library-tab" role="tab" aria-selected="false" aria-controls="juneau-library" tabindex="-1">Paper library</button>
           </div>
             <section id="juneau-library" role="tabpanel" aria-labelledby="juneau-library-tab" hidden>
-              <h3>Paper library</h3>
-              <p><a href="/papers.html">Browse the public paper library</a></p>
-              <form id="juneau-pull-form" class="juneau-pull-form">
-                <label for="juneau-pull-audit">Find missing sources for an audit</label>
-                <select id="juneau-pull-audit" required></select>
-                <button type="submit" id="juneau-pull-button" disabled>Pull papers</button>
-              </form>
+              <div class="juneau-library-heading">
+                <h3>Paper library</h3>
+                <a href="/papers.html" class="juneau-action">Public library</a>
+              </div>
+              <div class="juneau-library-toolbar">
+                <div>
+                  <label for="juneau-paper-search">Find a paper</label>
+                  <input id="juneau-paper-search" type="search" placeholder="Title or filename" />
+                </div>
+                <form id="juneau-pull-form" class="juneau-pull-form">
+                  <label for="juneau-pull-audit">Find missing sources for an audit</label>
+                  <select id="juneau-pull-audit" required></select>
+                  <button type="submit" id="juneau-pull-button" class="juneau-action juneau-action-primary" disabled>Pull papers</button>
+                </form>
+              </div>
               <p id="juneau-pull-status" class="juneau-source" role="status"></p>
-              <label for="juneau-paper-search">Find a paper</label>
-              <input id="juneau-paper-search" type="search" placeholder="Title or filename" />
               <p id="juneau-library-status" class="juneau-source" role="status"></p>
               <ul id="juneau-library-list" class="juneau-collection-list"></ul>
             </section>
@@ -83,12 +90,12 @@
               <input type="file" id="juneau-sources" name="sources" accept=".zip,application/zip" required />
             </label>
             <div class="juneau-submit-row">
-              <button type="submit" id="juneau-submit" disabled>Run citation audit</button>
+              <button type="submit" id="juneau-submit" class="juneau-action juneau-action-primary" disabled>Run citation audit</button>
             </div>
           </form>
           <p id="juneau-rerun" class="juneau-source" hidden>
             <span id="juneau-rerun-label"></span>
-            <button id="juneau-rerun-clear" type="button">Clear selection</button>
+            <button id="juneau-rerun-clear" type="button" class="juneau-action">Clear selection</button>
           </p>
           <p id="juneau-run-status" tabindex="-1" role="status">Choose a manuscript PDF and cited-PDF ZIP to start the online audit.</p>
           <p id="juneau-graph-status" class="juneau-source" role="status" hidden></p>

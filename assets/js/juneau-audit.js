@@ -343,11 +343,14 @@
       for (const audit of audits) {
         const card = add(historyList, "li");
         const meta = add(card, "article");
-        add(meta, "strong", audit.manuscript);
-        add(meta, "div", auditDate.format(audit.created * 1000) + " · " + stateLabel(audit.state), "juneau-source");
-        const actions = add(card, "div");
+        add(meta, "strong", audit.manuscript, "juneau-collection-title");
+        const info = add(meta, "div", "", "juneau-row-meta");
+        add(info, "span", stateLabel(audit.state), "juneau-audit-state").dataset.state = audit.state;
+        const when = add(info, "time", auditDate.format(audit.created * 1000));
+        when.dateTime = new Date(audit.created * 1000).toISOString();
+        const actions = add(card, "div", "", "juneau-row-actions");
         const view = add(actions, "a", audit.state === "succeeded" ? "Open audit" :
-          audit.state === "running" ? "View progress" : "Check status");
+          audit.state === "running" ? "View progress" : "Check status", "juneau-action juneau-action-primary");
         view.href = auditUrl(audit.id).href;
         view.addEventListener("click", (event) => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -356,7 +359,7 @@
           void openAudit(audit.id, audit.manuscript);
         });
         if (audit.sourceBundleId && audit.state !== "running") {
-          const again = add(actions, "button", "Rerun");
+          const again = add(actions, "button", "Rerun", "juneau-action");
           again.type = "button";
           again.addEventListener("click", () => selectRerun(audit));
         }
@@ -411,15 +414,15 @@
     for (const paper of results) {
       const card = add(libraryList, "li");
       const meta = add(card, "article");
-      add(meta, "strong", paper.title);
-      add(meta, "div", paper.manuscript ? "Manuscript" : paper.cataloged ? "Verified public source" : "Cited source", "juneau-source");
+      add(meta, "strong", paper.title, "juneau-collection-title");
+      add(meta, "div", paper.manuscript ? "Manuscript" : paper.cataloged ? "Verified public source" : "Cited source", "juneau-row-meta");
       const bibtex = bibtexByHash.get(paper.sha256);
       if (bibtex) {
         const citation = add(meta, "details", "", "juneau-bibtex");
         add(citation, "summary", "BibTeX");
         add(add(citation, "pre"), "code", bibtex);
       }
-      const button = add(card, "button", "Open PDF");
+      const button = add(add(card, "div", "", "juneau-row-actions"), "button", "Open PDF", "juneau-action");
       button.type = "button";
       button.addEventListener("click", () => void openPaper(paper));
     }
@@ -479,7 +482,7 @@
         const {added, reused, unresolved, remaining} = result.summary;
         pullStatus.textContent = added + " added · " + reused + " already saved · " +
           unresolved + " unresolved." + (remaining ? " Pull again to check " + remaining + " more links." : "") +
-          ((added || reused) ? " Rerun the audit to use the verified PDFs." : "");
+          ((added || reused) ? " Open a Not analyzed citation to review it." : "");
         applyReadySources(id, result.readySources);
         await loadLibrary();
       } else if (result.state === "failed") {
@@ -634,7 +637,7 @@
       const page = Number(span.first_page);
       const hash = selected?.source_sha256;
       if (onlineJobId && /^[a-f0-9]{64}$/.test(hash) && Number.isSafeInteger(page) && page > 0) {
-        const button = add(quote, "button", "View original PDF · p. " + page);
+        const button = add(quote, "button", "View original PDF · p. " + page, "juneau-action");
         button.type = "button";
         const progress = add(quote, "div", "", "juneau-source");
         progress.setAttribute("role", "status");
@@ -841,7 +844,7 @@
     web.checked = followUpSearch;
     web.addEventListener("change", () => { followUpSearch = web.checked; });
     add(webLabel, "span", "Search the web");
-    const button = add(form, "button", "Send");
+    const button = add(form, "button", "Send", "juneau-action juneau-action-primary");
     button.type = "submit";
     const notice = add(form, "p", "", "juneau-chat-status");
     notice.setAttribute("role", "status");
@@ -982,10 +985,10 @@
     const actions = add(detail, "div", "", "juneau-citation-actions");
     const notice = add(actions, "p", "", "juneau-source");
     notice.setAttribute("role", "status");
-    const button = add(actions, "button", paper ? "Open source PDF" : "Pull paper");
+    const button = add(actions, "button", paper ? "Open source PDF" : "Pull paper", paper ? "juneau-action" : "juneau-action juneau-action-primary");
     button.type = "button";
     if (paper) {
-      const run = add(actions, "button", "Analyze citation");
+      const run = add(actions, "button", "Analyze citation", "juneau-action juneau-action-primary");
       run.type = "button";
       const key = job + "/" + citation.id;
       run.disabled = citationAnalyses.has(key);

@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Juneau Paper Library</title>
   <link rel="stylesheet" href="/assets/css/all.css">
-  <script src="/assets/js/juneau-papers.js?v=bibtex-1" defer></script>
+  <link rel="stylesheet" href="/assets/css/juneau-ui.css?v=1">
+  <script src="/assets/js/juneau-papers.js?v=controls-1" defer></script>
   <style>
     .papers { max-width: 54rem; margin: 2.5rem auto; padding: 0 1.25rem; line-height: 1.55; }
     .papers h2 { margin-bottom: .5rem; }
@@ -18,7 +19,8 @@
     .papers summary { cursor: pointer; }
     .papers pre { overflow-x: auto; padding: .8rem; background: #f2f6f4; border-radius: .35rem; }
     .papers code { white-space: pre-wrap; overflow-wrap: anywhere; }
-    .papers button { padding: .45rem .7rem; }
+    .papers ul { list-style: none; display: flex; flex-wrap: wrap; gap: .45rem; padding: 0; }
+    .papers li + li { margin-top: 0; }
   </style>
 </head>
 <body>
@@ -33,7 +35,7 @@
         </div>
       </div>
     </nav>
-    <main class="papers">
+    <main class="papers juneau-ui">
       <h2>Juneau Paper Library</h2>
       <p>Browse public papers and their available versions.</p>
       <label for="paper-search">Find a paper</label>

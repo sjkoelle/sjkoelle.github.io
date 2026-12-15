@@ -34,7 +34,9 @@
         const copies = add(card, "ul");
         for (const version of paper.versions) {
           const item = add(copies, "li");
-          add(item, "a", version.edition).href = version.url;
+          const link = add(item, "a", version.edition);
+          link.className = "juneau-action";
+          link.href = version.url;
         }
         if (paper.bibtex) {
           const citation = add(card, "details");
@@ -43,6 +45,7 @@
           add(add(citation, "pre"), "code", paper.bibtex);
           const copy = add(citation, "button", "Copy BibTeX");
           copy.type = "button";
+          copy.className = "juneau-action";
           copy.addEventListener("click", async () => {
             try {
               await navigator.clipboard.writeText(paper.bibtex);
